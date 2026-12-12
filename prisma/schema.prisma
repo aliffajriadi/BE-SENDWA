@@ -83,3 +83,19 @@ model Verification {
   @@index([project_id, createdAt])
   @@map("verifications")
 }
+
+// Command bot yang dibuat dari dashboard admin (tanpa ubah kode)
+model CustomCommand {
+  id          String   @id @default(cuid())
+  trigger     String   @unique // satu kata lowercase, dipanggil lewat "!custom <trigger>"
+  params      String   @default("") // nama parameter dipisah spasi, misal "id alasan" → {{id}}, {{alasan}}
+  description String?
+  usage       String?  // dibalas kalau argumen kosong (null = tetap jalan)
+  cost        Int      @default(0) // token per pemakaian, 0 = gratis & tanpa daftar
+  owner_only  Boolean  @default(false)
+  active      Boolean  @default(true)
+  steps       String   // JSON array langkah flow, lihat features/custom/custom-command.js
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@map("custom_commands")
+}

@@ -15,6 +15,11 @@ import {
   validExpires,
 } from "../../features/verification/verification.js";
 import { botNumber } from "../../utils/whatsapp.js";
+import {
+  prepareVars,
+  customCommandFields,
+  runFlow,
+} from "../../features/custom/custom-command.js";
 
 const toInt = (v, fallback = 0) => {
   const n = Number.parseInt(v, 10);
@@ -240,6 +245,62 @@ export const adminRoutes = ({ getStatus, getSock }) => {
   router.delete("/verifications/:id", async (req, res) => {
     await prisma.verification.delete({ where: { id: req.params.id } });
     res.json({ success: true });
+  });
+
+  // ── Custom command ───────────────────────────────────────────
+  const saveCustom = async (res, write) => {
+    try {
+      const cmd = await write();
+      res.json({ ...cmd, steps: JSON.parse(cmd.steps) });
+    } catch (error) {
+      if (error.code === "P2002") return res.status(409).json({ message: "Trigger sudah dipakai command lain" });
+      throw error;
+    }
+  };
+
+  router.get("/custom-commands", async (req, res) => {
+    const list = await prisma.customCommand.findMany({ orderBy: { trigger: "asc" } });
+    res.json(list.map((c) => ({ ...c, steps: JSON.parse(c.steps) })));
+  });
+
+  router.post("/custom-commands", async (req, res) => {
+    const { data, error } = customCommandFields(req.body ?? {});
+    if (error) return res.status(400).json({ message: error });
+    await saveCustom(res, () => prisma.customCommand.create({ data }));
+  });
+
+  router.put("/custom-commands/:id", async (req, res) => {
+    const { data, error } = customCommandFields(req.body ?? {});
+    if (error) return res.status(400).json({ message: error });
+    await saveCustom(res, () => prisma.customCommand.update({ where: { id: req.params.id }, data }));
+  });
+
+  router.delete("/custom-commands/:id", async (req, res) => {
+    await prisma.customCommand.delete({ where: { id: req.params.id } });
+    res.json({ success: true });
+  });
+
+  // Coba flow tanpa WhatsApp: output bot dikumpulkan & dikembalikan. Body: { steps, args, ... }
+  router.post("/custom-commands/test", async (req, res) => {
+    const { data, error } = customCommandFields({ trigger: "test", ...req.body });
+    if (error) return res.status(400).json({ message: error });
+    const output = [];
+    const { usage, vars } = prepareVars(data, String(req.body.args ?? "").trim(), {
+      nomor: "628000000000",
+      sender: "628000000000@s.whatsapp.net",
+      nama: "Tester",
+    });
+    if (usage) return res.json({ output: [{ type: "reply", text: usage }], vars: {} });
+    try {
+      await runFlow(JSON.parse(data.steps), vars, {
+        reply: (text) => output.push({ type: "reply", text }),
+        image: (url, caption) => output.push({ type: "image", url, caption }),
+        react: (emoji) => output.push({ type: "react", emoji }),
+      });
+      res.json({ output, vars });
+    } catch (e) {
+      res.json({ output, vars, error: e.message });
+    }
   });
 
   return router;

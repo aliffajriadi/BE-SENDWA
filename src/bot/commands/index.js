@@ -5,6 +5,7 @@ import confess from "./confess.js";
 import payment from "./payment.js";
 import owner from "./owner.js";
 import learning from "./learning.js";
+import custom from "./custom.js";
 
 /**
  * Daftar semua command bot. Urutan penting: command pertama yang cocok
@@ -22,4 +23,5 @@ export const commands = [
   ...payment,
   ...owner,
   ...learning,
+  ...custom,
 ];

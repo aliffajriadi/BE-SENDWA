@@ -76,6 +76,7 @@ const state = {
   payments: [],
   verifications: [],
   projects: [],
+  custom: [],
   stats: null,
   payStatus: "",
   verStatus: "",
@@ -89,6 +90,8 @@ const VIEWS = {
   apikeys: { title: "API Keys", subtitle: "Key untuk klien bisnis endpoint /api/kirim-pesan" },
   payments: { title: "Pembayaran", subtitle: "Riwayat transaksi QRIS (100 terakhir)" },
   projects: { title: "Projects", subtitle: "Aplikasi client yang memakai verifikasi WhatsApp" },
+  ccedit: { title: "Command baru", subtitle: "Atur format, flow, lalu coba langsung sebelum disimpan", nav: "custom" },
+  custom: { title: "Custom Command", subtitle: "Dipanggil dengan !custom <command>: balas teks, hit API, kirim gambar, tanpa ubah kode" },
   verifications: { title: "Verifikasi WA", subtitle: "User mengirim @… VERF-XXXXXX ke bot, lalu webhook dikirim ke project (100 terakhir)" },
 };
 
@@ -154,9 +157,11 @@ syncThemeIcon();
 /* ═══════════════ Navigation ═══════════════ */
 function setView(view) {
   if (!VIEWS[view]) view = "overview";
+  if (view === "ccedit" && !ccOpen) view = "custom"; // editor butuh command yang dipilih
+  if (view !== "ccedit") ccOpen = false;
   state.view = view;
   $$(".view").forEach((v) => (v.hidden = v.dataset.view !== view));
-  $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.view === view));
+  $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.view === (VIEWS[view].nav || view)));
   $("#viewTitle").textContent = VIEWS[view].title;
   $("#viewSubtitle").textContent = VIEWS[view].subtitle;
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
@@ -173,15 +178,16 @@ async function loadAll({ silent = false } = {}) {
   const btn = $("#refreshBtn");
   btn.classList.add("spin");
   try {
-    const [stats, users, keys, payments, verifications, projects] = await Promise.all([
+    const [stats, users, keys, payments, verifications, projects, custom] = await Promise.all([
       api("/stats"),
       api("/users"),
       api("/apikeys"),
       api("/payments?limit=100"),
       api("/verifications?limit=100"),
       api("/projects"),
+      api("/custom-commands"),
     ]);
-    Object.assign(state, { stats, users, keys, payments, verifications, projects });
+    Object.assign(state, { stats, users, keys, payments, verifications, projects, custom });
     renderAll();
     if (!silent) toast("Data diperbarui");
   } catch (error) {
@@ -215,6 +221,7 @@ function renderAll() {
   renderPayments();
   renderProjects();
   renderVerifications();
+  renderCustom();
 }
 
 /* ═══════════════ Overview ═══════════════ */
@@ -818,6 +825,262 @@ $("#verForm").addEventListener("submit", async (e) => {
     });
     $("#verModal").close();
     showVerResult(v);
+    loadAll({ silent: true });
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
+
+/* ═══════════════ Custom command ═══════════════ */
+const STEP_TYPES = {
+  reply: { icon: "💬", label: "Balas teks", fields: [["text", "Pesan", "textarea", "Task {{id}} berhasil dihapus ✅"]] },
+  http: {
+    icon: "🌐",
+    label: "Hit API",
+    fields: [
+      ["method", "Method", ["GET", "POST", "PUT", "PATCH", "DELETE"]],
+      ["url", "URL", "input", "https://api.example.com/tasks/{{id|url}}"],
+      ["save_as", "Simpan hasil ke", "input", "res"],
+      ["headers", "Headers (JSON)", "textarea", '{"Authorization": "Bearer xxx"}', true],
+      ["body", "Body (JSON atau teks)", "textarea", '{"alasan": "{{alasan}}"}', true],
+    ],
+  },
+  image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""]] },
+  react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]] },
+  stop: { icon: "⛔", label: "Berhenti", fields: [] },
+};
+const BASE_VARS = [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]];
+
+let editingCc = null;
+let ccOpen = false;
+let draftSteps = [];
+let lastField = null; // kolom terakhir yang fokus, untuk sisip variabel
+
+const signature = (c) => [c.trigger, ...(c.params ? c.params.split(" ").map((p) => `{${p}}`) : [])].join(" ");
+const draftParams = () => [...$("#ccTrigger").value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+
+/* ── Daftar ── */
+function renderCustom() {
+  const q = $("#ccSearch").value.trim().toLowerCase();
+  const list = state.custom.filter((c) => !q || c.trigger.includes(q) || (c.description || "").toLowerCase().includes(q));
+  $("#ccGrid").innerHTML = list
+    .map(
+      (c) => `<button class="panel cc-card ${c.active ? "" : "inactive"}" data-edit-cc="${esc(c.id)}">
+        <div class="cc-card-head">
+          <code class="cc-sig">!custom ${esc(signature(c))}</code>
+          <span class="cc-badges">${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
+          ${c.owner_only ? '<span class="badge badge-amber">Owner</span>' : ""}</span>
+        </div>
+        <p class="cc-desc ${c.description ? "" : "muted"}">${esc(c.description || "Tanpa deskripsi")}</p>
+        <div class="cc-flow">${c.steps.map((s) => `<span class="flow-chip t-${esc(s.type)}">${STEP_TYPES[s.type]?.icon ?? ""} ${esc(STEP_TYPES[s.type]?.label ?? s.type)}</span>`).join('<span class="flow-arrow">→</span>')}</div>
+        <div class="cc-card-foot muted"><span>${c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
+      </button>`,
+    )
+    .join("");
+  $("#ccEmpty").hidden = state.custom.length > 0;
+}
+
+/* ── Editor ── */
+function renderParams() {
+  const params = draftParams();
+  $("#ccParams").innerHTML = params.length
+    ? `<span class="muted">Contoh pesan user:</span> <code>!custom ${esc($("#ccTrigger").value.trim().split(/\s+/)[0] || "…")} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
+       <span class="muted">· parameter terakhir mengambil sisa teks</span>`
+    : `<span class="muted">Tanpa parameter. Tambahkan misalnya <code>{id}</code> setelah nama command.</span>`;
+  $("#ccVars").innerHTML = [...params.map((p) => [p, "parameter"]), ...BASE_VARS]
+    .map(([v, hint]) => `<button type="button" class="var-chip ${hint === "parameter" ? "is-param" : ""}" data-var="${esc(v)}" title="${esc(hint)}">{{${esc(v)}}}</button>`)
+    .join("");
+  $("#ccTestPrefix").textContent = `!custom ${$("#ccTrigger").value.trim().split(/\s+/)[0] || "…"}`;
+}
+
+function renderSteps() {
+  $("#ccSteps").innerHTML = draftSteps.length
+    ? draftSteps
+        .map((s, i) => {
+          const def = STEP_TYPES[s.type];
+          const fields = def.fields
+            .map(([key, label, kind, ph, wide]) => {
+              const v = esc(s[key] ?? "");
+              const input = Array.isArray(kind)
+                ? `<select class="select select-field" data-f="${key}">${kind.map((o) => `<option ${o === (s[key] || kind[0]) ? "selected" : ""}>${o}</option>`).join("")}</select>`
+                : kind === "textarea"
+                  ? `<textarea rows="${wide ? 3 : 2}" data-f="${key}" placeholder="${esc(ph)}" class="${wide ? "mono" : ""}">${v}</textarea>`
+                  : `<input data-f="${key}" value="${v}" placeholder="${esc(ph)}" class="${key === "url" ? "mono" : ""}" />`;
+              return `<label class="field f-${key}"><span>${label}</span>${input}</label>`;
+            })
+            .join("");
+          return `<li class="step t-${s.type}" data-i="${i}">
+            <div class="step-head">
+              <span class="step-icon">${def.icon}</span>
+              <div class="grow"><b>${def.label}</b><span class="muted step-no">Langkah ${i + 1}</span></div>
+              <div class="cell-actions">
+                <button type="button" class="icon-btn" data-move="-1" ${i === 0 ? "disabled" : ""} title="Naik" aria-label="Pindah ke atas">↑</button>
+                <button type="button" class="icon-btn" data-move="1" ${i === draftSteps.length - 1 ? "disabled" : ""} title="Turun" aria-label="Pindah ke bawah">↓</button>
+                <button type="button" class="icon-btn danger" data-remove title="Hapus langkah" aria-label="Hapus langkah"><svg><use href="#i-trash"/></svg></button>
+              </div>
+            </div>
+            ${fields ? `<div class="step-body t-${s.type}">${fields}</div>` : ""}
+            <details class="step-cond" ${s.if ? "open" : ""}>
+              <summary>Kondisi${s.if ? `: <code>${esc(s.if)}</code>` : " (opsional)"}</summary>
+              <input data-f="if" class="mono" value="${esc(s.if ?? "")}" placeholder="{{res.ok}} = jalan kalau API sukses · !{{res.ok}} = kalau gagal" />
+            </details>
+          </li>`;
+        })
+        .join("")
+    : `<li class="steps-empty muted">Belum ada langkah. Pilih di bawah untuk mulai.</li>`;
+}
+
+function openCcEditor(c) {
+  editingCc = c ?? null;
+  ccOpen = true;
+  $("#ccTrigger").value = c ? signature(c) : "";
+  $("#ccDesc").value = c?.description ?? "";
+  $("#ccUsage").value = c?.usage ?? "";
+  $("#ccCost").value = c?.cost ?? 0;
+  $("#ccActive").checked = c?.active ?? true;
+  $("#ccOwner").checked = c?.owner_only ?? false;
+  $("#ccDelete").hidden = !c;
+  draftSteps = c ? structuredClone(c.steps) : [{ type: "reply", text: "" }];
+  lastField = null;
+  $("#ccTestArgs").value = "";
+  $("#ccChat").innerHTML = `<p class="chat-empty">Ketik argumen lalu tekan Kirim untuk melihat balasan bot. API sungguhan akan dipanggil.</p>`;
+  $("#ccTestVarsBox").hidden = true;
+  renderParams();
+  renderSteps();
+  VIEWS.ccedit.title = c ? `!custom ${c.trigger}` : "Command baru";
+  setView("ccedit");
+  window.scrollTo(0, 0);
+  if (!c) $("#ccTrigger").focus();
+}
+
+const ccBody = () => ({
+  trigger: $("#ccTrigger").value.trim(),
+  description: $("#ccDesc").value.trim(),
+  usage: $("#ccUsage").value.trim(),
+  cost: Number($("#ccCost").value) || 0,
+  active: $("#ccActive").checked,
+  owner_only: $("#ccOwner").checked,
+  steps: draftSteps,
+});
+
+$("#addCcBtn").addEventListener("click", () => openCcEditor());
+$("[data-new-cc]").addEventListener("click", () => openCcEditor());
+$("#ccSearch").addEventListener("input", renderCustom);
+$("#ccGrid").addEventListener("click", (e) => {
+  const el = e.target.closest("[data-edit-cc]");
+  if (el) openCcEditor(state.custom.find((c) => c.id === el.dataset.editCc));
+});
+$("#ccBack").addEventListener("click", () => setView("custom"));
+$("#ccTrigger").addEventListener("input", renderParams);
+
+$("#ccAdd").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-add]");
+  if (!b) return;
+  draftSteps.push(b.dataset.add === "http" ? { type: "http", method: "GET", save_as: "res" } : { type: b.dataset.add });
+  renderSteps();
+  $(`#ccSteps .step:last-child [data-f]`)?.focus();
+});
+
+$("#ccSteps").addEventListener("input", (e) => {
+  const f = e.target.dataset.f;
+  if (f) draftSteps[e.target.closest(".step").dataset.i][f] = e.target.value;
+});
+$("#ccSteps").addEventListener("change", (e) => {
+  if (e.target.dataset.f === "if") renderSteps(); // perbarui ringkasan kondisi
+});
+
+$("#ccSteps").addEventListener("click", (e) => {
+  const i = Number(e.target.closest(".step")?.dataset.i);
+  const move = e.target.closest("[data-move]");
+  if (move) {
+    const j = i + Number(move.dataset.move);
+    [draftSteps[i], draftSteps[j]] = [draftSteps[j], draftSteps[i]];
+    renderSteps();
+  }
+  if (e.target.closest("[data-remove]")) {
+    draftSteps.splice(i, 1);
+    renderSteps();
+  }
+});
+
+// Ingat kolom teks terakhir yang fokus supaya chip variabel bisa disisipkan ke sana
+$("#ccForm").addEventListener("focusin", (e) => {
+  if (e.target.matches("#ccSteps input, #ccSteps textarea, #ccUsage")) lastField = e.target;
+});
+// mousedown dicegah supaya fokus kolom tidak hilang saat chip diklik
+$("#ccVars").addEventListener("mousedown", (e) => e.target.closest("[data-var]") && e.preventDefault());
+$("#ccVars").addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-var]");
+  if (!chip) return;
+  const text = `{{${chip.dataset.var}}}`;
+  if (!lastField || !document.contains(lastField)) return copyText(text, "Variabel");
+  const { selectionStart: a, selectionEnd: b, value } = lastField;
+  lastField.value = value.slice(0, a) + text + value.slice(b);
+  lastField.focus();
+  lastField.setSelectionRange(a + text.length, a + text.length);
+  lastField.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+const bubble = (o) =>
+  o.type === "reply"
+    ? `<div class="bubble bot">${esc(o.text)}</div>`
+    : o.type === "image"
+      ? `<div class="bubble bot"><img src="${esc(o.url)}" alt="" loading="lazy" onerror="this.replaceWith('🖼️ ' + this.src)" />${o.caption ? `<div>${esc(o.caption)}</div>` : ""}</div>`
+      : `<div class="bubble react">${esc(o.emoji)}</div>`;
+
+async function runTest() {
+  const btn = $("#ccTestBtn");
+  const args = $("#ccTestArgs").value.trim();
+  const sent = `${$("#ccTestPrefix").textContent} ${args}`.trim();
+  btn.disabled = true;
+  $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble bot typing">mengetik…</div>`;
+  try {
+    const r = await api("/custom-commands/test", { method: "POST", body: { ...ccBody(), args } });
+    $("#ccChat").innerHTML =
+      `<div class="bubble user">${esc(sent)}</div>` +
+      (r.output.map(bubble).join("") || `<p class="chat-empty">Bot tidak mengirim apa-apa.</p>`) +
+      (r.error ? `<div class="bubble error">❌ ${esc(r.error)}</div>` : "");
+    const { args: _a, argv, nomor, sender, nama, trigger, ...vars } = r.vars;
+    $("#ccTestVarsBox").hidden = !Object.keys(vars).length;
+    $("#ccTestVars").textContent = JSON.stringify(vars, null, 2);
+  } catch (error) {
+    $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble error">❌ ${esc(error.message)}</div>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("#ccTestBtn").addEventListener("click", runTest);
+$("#ccTestArgs").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    runTest();
+  }
+});
+
+$("#ccForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const saved = editingCc
+      ? await api(`/custom-commands/${encodeURIComponent(editingCc.id)}`, { method: "PUT", body: ccBody() })
+      : await api("/custom-commands", { method: "POST", body: ccBody() });
+    toast("Command disimpan, langsung aktif di bot");
+    editingCc = saved;
+    $("#ccDelete").hidden = false;
+    VIEWS.ccedit.title = `!custom ${saved.trigger}`;
+    $("#viewTitle").textContent = VIEWS.ccedit.title;
+    loadAll({ silent: true });
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
+
+$("#ccDelete").addEventListener("click", async () => {
+  if (!editingCc) return;
+  if (!(await confirmDialog("Hapus command?", `!custom ${editingCc.trigger} akan dihapus dan bot langsung berhenti merespon command ini.`))) return;
+  try {
+    await api(`/custom-commands/${encodeURIComponent(editingCc.id)}`, { method: "DELETE" });
+    toast("Command dihapus");
+    setView("custom");
     loadAll({ silent: true });
   } catch (error) {
     toast(error.message, "error");

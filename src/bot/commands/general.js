@@ -6,7 +6,7 @@ import { sendPesan } from "../../features/integrations/discord.js";
 import { withReaction } from "./helpers.js";
 
 // Pesan dari grup ini diteruskan ke Discord sebagai pengumuman
-const ANNOUNCE_GROUP = "120363405146206045@g.us";
+export const ANNOUNCE_GROUP = "120363405146206045@g.us";
 
 const profileText = (p) => `╔══✦ *👤 PROFIL* ✦══╗
 
