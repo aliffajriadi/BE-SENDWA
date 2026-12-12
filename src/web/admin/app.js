@@ -90,6 +90,7 @@ const VIEWS = {
   apikeys: { title: "API Keys", subtitle: "Key untuk klien bisnis endpoint /api/kirim-pesan" },
   payments: { title: "Pembayaran", subtitle: "Riwayat transaksi QRIS (100 terakhir)" },
   projects: { title: "Projects", subtitle: "Aplikasi client yang memakai verifikasi WhatsApp" },
+  docs: { title: "Dokumentasi API", subtitle: "Endpoint untuk kirim pesan WhatsApp dari website atau aplikasi lain" },
   ccedit: { title: "Command baru", subtitle: "Atur format, flow, lalu coba langsung sebelum disimpan", nav: "custom" },
   custom: { title: "Custom Command", subtitle: "Dipanggil dengan !custom <command>: balas teks, hit API, kirim gambar, tanpa ubah kode" },
   verifications: { title: "Verifikasi WA", subtitle: "User mengirim @… VERF-XXXXXX ke bot, lalu webhook dikirim ke project (100 terakhir)" },
@@ -1086,6 +1087,232 @@ $("#ccDelete").addEventListener("click", async () => {
     toast(error.message, "error");
   }
 });
+
+/* ═══════════════ Dokumentasi API ═══════════════ */
+const MASTER = { header: "x-api-key", value: "API_KEY_KAMU", label: "API key master (API_KEY di .env)" };
+const BISNIS = { header: "x-api-key", value: "KEY_BISNIS", label: "API key bisnis (menu API Keys), 1 token per request" };
+
+const DOCS = [
+  {
+    id: "kirim",
+    method: "POST",
+    path: "/api/kirim",
+    title: "Kirim pesan ke nomor",
+    desc: "Kirim teks ke satu nomor WhatsApp. Untuk website atau sistem milik sendiri.",
+    auth: MASTER,
+    kind: "json",
+    params: [
+      ["nomor", "string", true, "Nomor tujuan format internasional tanpa + / spasi, misal 6281234567890"],
+      ["pesan", "string", true, "Isi pesan. Mendukung format WhatsApp (*tebal*, _miring_)"],
+    ],
+    example: { nomor: "6281234567890", pesan: "Halo dari website 👋" },
+    responses: [
+      [200, { message: "Pesan berhasil dikirim" }],
+      [403, { error: "masukkan api key yang valid!" }],
+      [500, { message: "Pesan gagal dikirim" }],
+    ],
+    notes: ["Kalau bot sedang terputus, request menunggu ±15 detik (5× percobaan) sebelum membalas 500."],
+  },
+  {
+    id: "kirim-pdf",
+    method: "POST",
+    path: "/api/kirim/pdf",
+    title: "Kirim dokumen / PDF",
+    desc: "Kirim file sebagai dokumen WhatsApp, dengan caption opsional.",
+    auth: MASTER,
+    kind: "form",
+    params: [
+      ["file", "file", true, "File yang dikirim, maksimal 20 MB"],
+      ["nomor", "string", true, "Nomor tujuan format 62, misal 6281234567890"],
+      ["pesan", "string", false, "Caption dokumen"],
+    ],
+    example: { nomor: "6281234567890", pesan: "Invoice bulan ini", file: "@invoice.pdf" },
+    responses: [
+      [200, { message: "PDF berhasil dikirim" }],
+      [400, { message: "File tidak ditemukan" }],
+      [500, { message: "Gagal kirim PDF" }],
+    ],
+    notes: ["Body memakai multipart/form-data, bukan JSON."],
+  },
+  {
+    id: "grub",
+    method: "POST",
+    path: "/api/grub",
+    title: "Kirim pesan ke grup",
+    desc: "Kirim teks ke grup WhatsApp. Bot harus menjadi anggota grup tersebut.",
+    auth: MASTER,
+    kind: "json",
+    params: [
+      ["nomor", "string", true, "ID grup TANPA @g.us, misal 120363405146206045"],
+      ["pesan", "string", true, "Isi pesan"],
+    ],
+    example: { nomor: "120363405146206045", pesan: "Pengumuman: rapat jam 3 sore" },
+    responses: [
+      [200, { message: "Pesan berhasil dikirim" }],
+      [403, { error: "masukkan api key yang valid!" }],
+      [500, { message: "Pesan gagal dikirim" }],
+    ],
+    notes: ["Field-nya bernama nomor tapi isinya ID grup."],
+  },
+  {
+    id: "broadcast",
+    method: "POST",
+    path: "/api/broadcast",
+    title: "Broadcast ke anggota grup",
+    desc: "Kirim pesan pribadi ke setiap anggota grup satu per satu (jeda 2 detik). Diproses di background.",
+    auth: MASTER,
+    kind: "json",
+    params: [
+      ["tujuan", "string", true, "ID grup LENGKAP dengan @g.us, misal 120363405146206045@g.us"],
+      ["pesan", "string", true, "Isi pesan"],
+    ],
+    example: { tujuan: "120363405146206045@g.us", pesan: "Halo semua!" },
+    responses: [[200, { message: "Broadcast sedang diproses di latar belakang..." }]],
+    notes: [
+      "Respon 200 langsung dikirim sebelum pesan terkirim. Hasil per anggota hanya ada di log server.",
+      "Mengirim ke banyak orang sekaligus berisiko nomor bot diblokir WhatsApp.",
+    ],
+  },
+  {
+    id: "kirim-pesan",
+    method: "POST",
+    path: "/api/kirim-pesan",
+    title: "Kirim pesan (klien bisnis)",
+    desc: "Versi berbayar untuk klien: setiap request memotong 1 token API key.",
+    auth: BISNIS,
+    kind: "json",
+    params: [
+      ["nomor", "string", true, "Nomor tujuan, boleh 0812… atau 62812…"],
+      ["pesan", "string", true, "Isi pesan, maksimal 300 karakter"],
+    ],
+    example: { nomor: "081234567890", pesan: "Kode OTP kamu 123456" },
+    responses: [
+      [200, { message: "Pesan berhasil dikirim" }],
+      [400, { message: "Pesan terlalu panjang! Maksimal 300 karakter." }],
+      [403, { error: "Token API key sudah habis, silahkan chat alip!" }],
+      [429, "Terlalu banyak request, coba lagi nanti."],
+      [500, { message: "Pesan gagal dikirim" }],
+    ],
+    notes: ["Batas 15 request per menit per API key. Respon 429 berupa teks biasa, bukan JSON."],
+  },
+  {
+    id: "cek-token",
+    method: "GET",
+    path: "/api/cek-token",
+    title: "Cek sisa token API key",
+    desc: "Cek apakah API key bisnis valid dan berapa sisa tokennya. Hasil di-cache 8 detik.",
+    auth: null,
+    kind: "query",
+    params: [["key", "string", true, "API key bisnis (query string)"]],
+    example: { key: "KEY_BISNIS" },
+    responses: [
+      [200, { success: true, message: "Token valid!", cached: false, data: { id: "tokoku", owner: "Toko Ku", token: 120 } }],
+      [403, { error: "API key tidak valid!" }],
+    ],
+    notes: [],
+  },
+];
+
+let docsLang = storage.get("sendwa_docs_lang") || "curl";
+
+const docsCode = (d, base) => {
+  const url = base + d.path;
+  if (d.kind === "query") {
+    const qs = new URLSearchParams(d.example).toString();
+    return docsLang === "curl"
+      ? `curl "${url}?${qs}"`
+      : `const res = await fetch("${url}?${qs}");\nconsole.log(await res.json());`;
+  }
+  const auth = d.auth ? { [d.auth.header]: d.auth.value } : {};
+  if (d.kind === "form") {
+    if (docsLang === "curl") {
+      const parts = Object.entries(d.example).map(([k, v]) => `  -F "${k}=${v}"`);
+      return [`curl -X POST "${url}"`, ...Object.entries(auth).map(([k, v]) => `  -H "${k}: ${v}"`), ...parts].join(" \\\n");
+    }
+    const lines = Object.entries(d.example).map(([k, v]) =>
+      k === "file" ? `form.append("file", fileInput.files[0]);` : `form.append("${k}", ${JSON.stringify(v)});`,
+    );
+    return `const form = new FormData();\n${lines.join("\n")}\n\nconst res = await fetch("${url}", {\n  method: "POST",\n  headers: ${JSON.stringify(auth)},\n  body: form,\n});\nconsole.log(await res.json());`;
+  }
+  const body = JSON.stringify(d.example, null, 2);
+  if (docsLang === "curl") {
+    return [
+      `curl -X POST "${url}"`,
+      `  -H "Content-Type: application/json"`,
+      ...Object.entries(auth).map(([k, v]) => `  -H "${k}: ${v}"`),
+      `  -d '${JSON.stringify(d.example)}'`,
+    ].join(" \\\n");
+  }
+  const headers = JSON.stringify({ "Content-Type": "application/json", ...auth }, null, 2).replace(/\n/g, "\n  ");
+  return `const res = await fetch("${url}", {\n  method: "POST",\n  headers: ${headers},\n  body: JSON.stringify(${body.replace(/\n/g, "\n  ")}),\n});\nconsole.log(await res.json());`;
+};
+
+function renderDocs() {
+  const base = location.origin;
+  $("#docsBase").textContent = base;
+  $$("#docsLang button").forEach((b) => b.classList.toggle("active", b.dataset.lang === docsLang));
+  $("#docsToc").innerHTML = DOCS.map(
+    (d) => `<a href="#doc-${d.id}" class="toc-link"><span class="method m-${d.method}">${d.method}</span><span class="mono">${esc(d.path)}</span></a>`,
+  ).join("");
+  $("#docsList").innerHTML = DOCS.map(
+    (d) => `<article class="panel doc" id="doc-${d.id}">
+      <div class="doc-head">
+        <span class="method m-${d.method}">${d.method}</span>
+        <code class="doc-path">${esc(d.path)}</code>
+      </div>
+      <h3>${esc(d.title)}</h3>
+      <p class="muted">${esc(d.desc)}</p>
+      <div class="doc-auth">${
+        d.auth
+          ? `🔑 Header <code>${d.auth.header}</code> · ${esc(d.auth.label)}`
+          : "🔓 Tanpa header, key dikirim lewat query string"
+      }</div>
+      <div class="table-wrap"><table class="table doc-params">
+        <thead><tr><th>Field</th><th>Tipe</th><th>Wajib</th><th>Keterangan</th></tr></thead>
+        <tbody>${d.params
+          .map(
+            ([n, t, req, info]) => `<tr><td class="mono"><b>${n}</b></td><td data-label="Tipe">${t}</td>
+              <td data-label="Wajib">${req ? '<span class="badge badge-green">Ya</span>' : '<span class="badge badge-gray">Tidak</span>'}</td>
+              <td data-label="Keterangan" class="doc-info">${esc(info)}</td></tr>`,
+          )
+          .join("")}</tbody>
+      </table></div>
+      <div class="code-block">
+        <div class="code-head"><span>${docsLang === "curl" ? "cURL" : "JavaScript"}</span>
+          <button type="button" class="icon-btn" data-copy-code title="Salin" aria-label="Salin contoh"><svg><use href="#i-copy"/></svg></button></div>
+        <pre class="mono">${esc(docsCode(d, base))}</pre>
+      </div>
+      <details class="doc-res"><summary>Contoh respon</summary>
+        ${d.responses
+          .map(
+            ([code, body]) => `<div class="res-row"><span class="status s-${String(code)[0]}">${code}</span>
+              <pre class="mono">${esc(typeof body === "string" ? body : JSON.stringify(body, null, 2))}</pre></div>`,
+          )
+          .join("")}
+      </details>
+      ${d.notes.length ? `<ul class="doc-notes">${d.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    </article>`,
+  ).join("");
+}
+
+$("#docsLang").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-lang]");
+  if (!b) return;
+  docsLang = b.dataset.lang;
+  storage.set("sendwa_docs_lang", docsLang);
+  renderDocs();
+});
+$("#docsList").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-copy-code]");
+  if (btn) copyText(btn.closest(".code-block").querySelector("pre").textContent, "Contoh kode");
+});
+$("#docsToc").addEventListener("click", (e) => {
+  const a = e.target.closest("a");
+  if (!a) return;
+  e.preventDefault(); // hash dipakai untuk navigasi view
+  $(a.getAttribute("href")).scrollIntoView({ behavior: "smooth", block: "start" });
+});
+renderDocs();
 
 /* ═══════════════ Dialogs ═══════════════ */
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
