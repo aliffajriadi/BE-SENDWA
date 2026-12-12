@@ -4,15 +4,13 @@ import { profile } from "../services/user.service.js";
 import { NomorOwner } from "../utils/messages.js";
 
 /**
- * Cari nomor asli pengirim. Baileys v6 kadang memberi LID, jadi
- * prioritaskan senderPn → remoteJidAlt → mapping LID.
+ * Cari nomor asli pengirim. Baileys v7 memberi LID untuk sebagian kontak,
+ * jadi prioritaskan remoteJidAlt (PN) → mapping LID dari signalRepository.
  */
 export const resolveSender = async (sock, key) => {
   let sender = jidNormalizedUser(key.remoteJid);
 
-  if (key.senderPn) {
-    sender = jidNormalizedUser(key.senderPn);
-  } else if (key.remoteJidAlt?.endsWith("@s.whatsapp.net")) {
+  if (key.remoteJidAlt?.endsWith("@s.whatsapp.net")) {
     sender = jidNormalizedUser(key.remoteJidAlt);
   } else if (sender.endsWith("@lid")) {
     try {
