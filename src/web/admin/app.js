@@ -835,9 +835,23 @@ $("#verForm").addEventListener("submit", async (e) => {
 });
 
 /* ═══════════════ Custom command ═══════════════ */
+const TO_FIELD = ["to", "Kirim ke", "input", "kosong = balas pengirim · 08xxx · {{body.phone}} · 1203…@g.us"];
+const CODE_SAMPLE = `// vars berisi semua variabel: vars.args, vars.res.data, vars.body, dst.
+const items = vars.res?.data ?? [];
+
+return {
+  total: items.length,
+  teks: items.slice(0, 10).map((t, i) => \`\${i + 1}. \${t.title}\`).join("\\n"),
+};`;
 const NODE_TYPES = {
   trigger: { icon: "⚡", label: "Trigger", fields: [] },
-  reply: { icon: "💬", label: "Balas teks", fields: [["text", "Pesan", "textarea", "Task {{id}} berhasil dihapus ✅"]] },
+  reply: {
+    icon: "💬",
+    label: "Balas teks",
+    fields: [["text", "Pesan", "textarea", "Task {{id}} berhasil dihapus ✅"], TO_FIELD],
+    hint: `Daftar dari array: <code>{{#each res.data}}{{@no}}. {{title}}{{/each}}</code> · opsi <code>limit=10</code>, <code>where="{{done}} == true"</code>, <code>{{else}}</code> kalau kosong. Filter: <code>|count</code> <code>|join:, </code> <code>|yesno:✅,⏳</code> <code>|rupiah</code>.`,
+    snippet: true,
+  },
   http: {
     icon: "🌐",
     label: "Hit API",
@@ -849,6 +863,12 @@ const NODE_TYPES = {
       ["body", "Body (JSON atau teks)", "textarea", '{"alasan": "{{alasan}}"}'],
     ],
   },
+  code: {
+    icon: "💻",
+    label: "Code (JavaScript)",
+    fields: [["code", "Kode", "code", ""], ["save_as", "Simpan return ke variabel", "input", "out"]],
+    hint: "Pakai <code>vars</code> untuk membaca variabel, <code>return</code> untuk hasilnya → <code>{{out.xxx}}</code>. <code>console.log()</code> tampil di panel Tes. Tanpa internet, file, atau require; batas 1 detik.",
+  },
   if: {
     icon: "🔀",
     label: "Kondisi IF",
@@ -856,16 +876,39 @@ const NODE_TYPES = {
     hint: "Contoh: <code>{{res.ok}}</code> · <code>!{{res.ok}}</code> · <code>{{res.status}} == 200</code> · <code>{{n}} > 5</code> · <code>{{args}} contains halo</code>. Titik atas = <b>ya</b>, bawah = <b>tidak</b>.",
   },
   set: { icon: "📝", label: "Set variabel", fields: [["name", "Nama variabel", "input", "total"], ["value", "Nilai", "textarea", "{{res.data.count}}"]] },
-  image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""]] },
-  react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]] },
+  image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
+  react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: "chat" },
+  respond: {
+    icon: "↩️",
+    label: "Respon webhook",
+    fields: [["status", "Status HTTP", "input", "200"], ["body", "Body (JSON atau teks)", "textarea", '{"ok": true, "total": {{out.total}}}']],
+    hint: "Balasan ke aplikasi yang memanggil webhook. Pemanggil menunggu sampai node ini (maks 15 detik).",
+    kind: "webhook",
+  },
   stop: { icon: "⛔", label: "Berhenti", fields: [], hint: "Flow langsung selesai di sini." },
 };
 const outPorts = (type) => (type === "if" ? 2 : type === "stop" ? 0 : 1);
-const BASE_VARS = [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]];
-const NEW_FLOW = {
-  nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Halo {{nama}} 👋" }],
-  edges: [{ from: "t", to: "r", port: "out" }],
+const BASE_VARS = {
+  chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]],
+  webhook: [["body", "isi request"], ["query", "parameter URL"], ["headers", "header request"], ["method", "GET/POST"]],
+  schedule: [["now.jam", "jam WIB"], ["now.tanggal", "dd/mm/yyyy"], ["now.hari", "Senin…Minggu"]],
 };
+const NEW_FLOW = {
+  chat: {
+    nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Halo {{nama}} 👋" }],
+    edges: [{ from: "t", to: "r", port: "out" }],
+  },
+  webhook: {
+    nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Pesan dari webhook: {{body.pesan}}", to: "{{body.nomor}}" }],
+    edges: [{ from: "t", to: "r", port: "out" }],
+  },
+  schedule: {
+    nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Selamat pagi! Hari ini {{now.hari}}, {{now.tanggal}} ☀️" }],
+    edges: [{ from: "t", to: "r", port: "out" }],
+  },
+};
+let ccKind = "chat";
+let lastRequest = null; // request webhook terakhir yang ditangkap (mode tunggu tes)
 
 let editingCc = null;
 let ccOpen = false;
@@ -888,13 +931,13 @@ function renderCustom() {
       if (nodes.length > 6) chips.push(`<span class="flow-chip">+${nodes.length - 6}</span>`);
       return `<button class="panel cc-card ${c.active ? "" : "inactive"}" data-edit-cc="${esc(c.id)}">
         <div class="cc-card-head">
-          <code class="cc-sig">!custom ${esc(signature(c))}</code>
-          <span class="cc-badges">${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
+          <code class="cc-sig">${{ webhook: "🪝 ", schedule: "⏰ " }[c.kind] ? `${{ webhook: "🪝 ", schedule: "⏰ " }[c.kind]}${esc(c.trigger)}` : `!custom ${esc(signature(c))}`}</code>
+          <span class="cc-badges">${c.kind === "webhook" ? '<span class="badge badge-blue">Webhook</span>' : c.kind === "schedule" ? '<span class="badge badge-amber">Jadwal</span>' : ""}${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
           ${c.owner_only ? '<span class="badge badge-amber">Owner</span>' : ""}</span>
         </div>
         <p class="cc-desc ${c.description ? "" : "muted"}">${esc(c.description || "Tanpa deskripsi")}</p>
         <div class="cc-flow">${chips.join("")}</div>
-        <div class="cc-card-foot muted"><span>${c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
+        <div class="cc-card-foot muted"><span>${c.kind === "webhook" ? "Dipanggil lewat URL" : c.kind === "schedule" ? `<code>${esc(c.schedule ?? "")}</code>` : c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
       </button>`;
     })
     .join("");
@@ -902,17 +945,29 @@ function renderCustom() {
 }
 
 /* ── Canvas (Drawflow) ── */
-const REQUIRED = { reply: ["text", "Pesan"], http: ["url", "URL"], if: ["cond", "Kondisi"], set: ["name", "Nama variabel"], image: ["url", "URL gambar"], react: ["emoji", "Emoji"] };
-const incomplete = (type, d) => REQUIRED[type] && !String(d[REQUIRED[type][0]] ?? "").trim();
+const REQUIRED = { reply: ["text", "Pesan"], http: ["url", "URL"], if: ["cond", "Kondisi"], set: ["name", "Nama variabel"], image: ["url", "URL gambar"], react: ["emoji", "Emoji"], code: ["code", "Kode"] };
+const kindLabel = (k) => ({ webhook: "Webhook", schedule: "Jadwal" })[k] ?? "Pesan WA";
+// [kolom, pesan] kalau node belum bisa dipakai, null kalau lengkap
+const nodeProblem = (type, d) => {
+  const def = NODE_TYPES[type];
+  if (def.kind && def.kind !== ccKind) return [null, `hanya untuk trigger ${kindLabel(def.kind)}`];
+  const req = REQUIRED[type];
+  if (req && !String(d[req[0]] ?? "").trim()) return [req[0], `${req[1]} wajib diisi`];
+  if (ccKind !== "chat" && (type === "reply" || type === "image") && !String(d.to ?? "").trim()) return ["to", `Kirim ke wajib diisi untuk trigger ${kindLabel(ccKind)}`];
+  return null;
+};
+const incomplete = (type, d) => Boolean(nodeProblem(type, d));
 
 const nodeSummary = (type, d) =>
   ({
-    trigger: `!custom ${triggerWord()}`,
+    trigger: { webhook: `🪝 webhook ${triggerWord()}`, schedule: `⏰ ${$("#ccCron").value.trim() || "jadwal belum diisi"}` }[ccKind] ?? `!custom ${triggerWord()}`,
     http: `${d.method || "GET"} ${d.url || "…"}`,
+    code: String(d.code ?? "").split("\n").find((l) => l.trim() && !l.trim().startsWith("//")),
+    respond: `${d.status || 200} ${d.body ?? ""}`,
     if: d.cond,
     set: d.name && `${d.name} = ${d.value ?? ""}`,
-    reply: d.text,
-    image: d.url,
+    reply: d.text && (d.to ? `→ ${d.to}: ${d.text}` : d.text),
+    image: d.url && (d.to ? `→ ${d.to}: ${d.url}` : d.url),
     react: d.emoji,
     stop: "Flow selesai",
   })[type] || "Belum diatur";
@@ -1052,7 +1107,12 @@ const unselect = () => {
   closeDrawer();
 };
 
-const newData = (type) => (type === "http" ? { method: "GET", save_as: "res" } : {});
+const newData = (type) =>
+  ({
+    http: { method: "GET", save_as: "res" },
+    code: { code: CODE_SAMPLE, save_as: "out" },
+    respond: { status: "200", body: '{"ok": true}' },
+  })[type] ?? {};
 
 // Node baru di kanan node asal, langsung tersambung dari port tsb
 function addAfter(fromId, port, type) {
@@ -1076,7 +1136,7 @@ function openPicker(btn) {
   pk.innerHTML =
     `<span class="fx-label">${label}</span>` +
     Object.entries(NODE_TYPES)
-      .filter(([t]) => t !== "trigger")
+      .filter(([t, d]) => t !== "trigger" && (!d.kind || d.kind === ccKind))
       .map(([t, d]) => `<button type="button" data-pick="${t}" class="t-${t}"><span class="fx-pal-ico">${d.icon}</span>${d.label}</button>`)
       .join("");
   pk.hidden = false;
@@ -1096,6 +1156,8 @@ function openDrawer(id) {
   $("#ccTrigPanel").hidden = !isTrig;
   $("#ccNodeFields").hidden = isTrig;
   $("#ccNodeDel").hidden = isTrig;
+  $("#ccNodeWide").hidden = isTrig;
+  $("#ccDrawer").classList.toggle("wide", n.name === "code");
   if (!isTrig) {
     $("#ccNodeFields").innerHTML =
       def.fields
@@ -1103,14 +1165,20 @@ function openDrawer(id) {
           const v = esc(n.data[key] ?? "");
           const input = Array.isArray(kind)
             ? `<select class="select select-field" data-f="${key}">${kind.map((o) => `<option ${o === (n.data[key] || kind[0]) ? "selected" : ""}>${o}</option>`).join("")}</select>`
-            : kind === "textarea"
+            : kind === "code"
+              ? `<textarea rows="16" data-f="${key}" class="mono code-field" spellcheck="false" autocapitalize="off">${v}</textarea>`
+              : kind === "textarea"
               ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body"].includes(key) ? "mono" : ""}">${v}</textarea>`
-              : `<input data-f="${key}" value="${v}" placeholder="${esc(ph)}" class="${["url", "cond"].includes(key) ? "mono" : ""}" />`;
-          return `<label class="field"><span>${label}${REQUIRED[n.name]?.[0] === key ? ' <small class="muted">wajib</small>' : ""}</span>${input}</label>`;
+              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind !== "chat" ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond"].includes(key) ? "mono" : ""}" />`;
+          const required = REQUIRED[n.name]?.[0] === key || (key === "to" && ccKind !== "chat");
+          const lbl = key === "to" && ccKind !== "chat" ? "Kirim ke (nomor / grup)" : label;
+          return `<label class="field"><span>${lbl}${required ? ' <small class="muted">wajib</small>' : ""}</span>${input}</label>`;
         })
-        .join("") + (def.hint ? `<p class="muted cc-hint">${def.hint}</p>` : "");
+        .join("") +
+      (def.snippet ? `<div><button type="button" class="btn btn-ghost btn-sm" data-snippet>🔁 Sisipkan loop daftar</button></div>` : "") +
+      (def.hint ? `<p class="muted cc-hint">${def.hint}</p>` : "");
   }
-  const key = n.name === "http" ? n.data.save_as || "res" : n.name === "set" ? n.data.name : null;
+  const key = n.name === "http" ? n.data.save_as || "res" : n.name === "code" ? n.data.save_as || "out" : n.name === "set" ? n.data.name : null;
   const out = key ? lastVars?.[key] : undefined;
   $("#ccNodeOutBox").hidden = out === undefined;
   if (out !== undefined) $("#ccNodeOut").textContent = JSON.stringify(out, null, 2).slice(0, 5000);
@@ -1126,23 +1194,35 @@ function closeDrawer() {
 
 // Selain trigger dan parameter: variabel dari node Hit API & Set variabel ikut jadi chip
 function renderVars() {
-  const params = draftParams();
+  const params = ccKind === "chat" ? draftParams() : [];
   const made = df
-    ? liveNodes().flatMap((n) => (n.name === "http" ? [[`${n.data.save_as || "res"}.data`, "hasil API"]] : n.name === "set" && n.data.name ? [[n.data.name, "variabel"]] : []))
+    ? liveNodes().flatMap((n) =>
+        n.name === "http"
+          ? [[`${n.data.save_as || "res"}.data`, "hasil API"]]
+          : n.name === "code"
+            ? [[n.data.save_as || "out", "hasil code"]]
+            : n.name === "set" && n.data.name
+              ? [[n.data.name, "variabel"]]
+              : [],
+      )
     : [];
-  $("#ccVars").innerHTML = [...params.map((p) => [p, "parameter"]), ...BASE_VARS, ...made]
+  // Field dari request webhook yang tertangkap / body contoh
+  const sample = ccKind === "webhook" ? lastRequest?.body : null;
+  const fromBody = sample && typeof sample === "object" ? Object.keys(sample).slice(0, 12).map((k) => [`body.${k}`, "dari request"]) : [];
+  $("#ccVars").innerHTML = [...params.map((p) => [p, "parameter"]), ...BASE_VARS[ccKind], ...fromBody, ...made]
     .map(([v, hint]) => `<button type="button" class="var-chip ${hint === "parameter" ? "is-param" : ""}" data-var="${esc(v)}" title="${esc(hint)}">{{${esc(v)}}}</button>`)
     .join("");
 }
 
 function renderParams() {
   const params = draftParams();
+  $("#ccParams").hidden = ccKind !== "chat";
   $("#ccParams").innerHTML = params.length
     ? `<span class="muted">Contoh pesan user:</span> <code>!custom ${esc(triggerWord())} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
        <span class="muted">· parameter terakhir mengambil sisa teks</span>`
     : `<span class="muted">Tanpa parameter. Tambahkan misalnya <code>{id}</code> setelah nama command di bar atas.</span>`;
   $("#ccTestPrefix").textContent = `!custom ${triggerWord()}`;
-  $$("#ccCanvas .t-trigger .fx-sum").forEach((el) => (el.textContent = `!custom ${triggerWord()}`));
+  $$("#ccCanvas .t-trigger .fx-sum").forEach((el) => (el.textContent = nodeSummary("trigger", {})));
   renderVars();
 }
 
@@ -1150,6 +1230,14 @@ const CHAT_EMPTY = `<p class="chat-empty">Ketik argumen lalu tekan Kirim. Node y
 
 function openCcEditor(c) {
   editingCc = c ?? null;
+  ccKind = c?.kind ?? "chat";
+  lastRequest = null;
+  regenToken = false;
+  $("#ccHookSecret").value = c?.hook_secret ?? "";
+  $("#ccCron").value = c?.schedule ?? "0 7 * * *";
+  loadPreset();
+  $("#ccTestBody").value = "";
+  $("#ccListenInfo").textContent = "";
   $("#ccTrigger").value = c ? signature(c) : "";
   $("#ccDesc").value = c?.description ?? "";
   $("#ccUsage").value = c?.usage ?? "";
@@ -1168,15 +1256,19 @@ function openCcEditor(c) {
   setView("ccedit");
   if (!df) initCanvas();
   $("#ccAdd").classList.toggle("collapsed", matchMedia("(max-width: 860px)").matches);
-  loadGraph(c ? c.steps : NEW_FLOW);
+  loadGraph(c ? c.steps : NEW_FLOW[ccKind]);
   closeDrawer();
-  renderParams();
+  applyKind();
   setClean();
   requestAnimationFrame(fitView);
   if (!c) $("#ccTrigger").focus();
 }
 
 const ccBody = () => ({
+  kind: ccKind,
+  schedule: $("#ccCron").value.trim(),
+  hook_secret: $("#ccHookSecret").value.trim(),
+  regenerate_token: regenToken,
   trigger: $("#ccTrigger").value.trim(),
   description: $("#ccDesc").value.trim(),
   usage: $("#ccUsage").value.trim(),
@@ -1195,13 +1287,207 @@ function checkGraph() {
   }
   const bad = liveNodes().find((n) => incomplete(n.name, n.data));
   if (!bad) return true;
+  const [field, msg] = nodeProblem(bad.name, bad.data);
   markTrace();
   selectOnCanvas(bad.id);
   $(`#node-${bad.id}`).classList.add("fx-err");
-  $(`#ccNodeFields [data-f="${REQUIRED[bad.name][0]}"]`)?.focus();
-  toast(`${NODE_TYPES[bad.name].label}: ${REQUIRED[bad.name][1]} wajib diisi`, "error");
+  if (field) $(`#ccNodeFields [data-f="${field}"]`)?.focus();
+  toast(`${NODE_TYPES[bad.name].label}: ${msg}`, "error");
   return false;
 }
+
+/* ── Trigger: Pesan WA / Webhook ── */
+let regenToken = false; // minta token webhook baru saat simpan berikutnya
+const hookUrl = () => (editingCc?.hook_token && editingCc.kind === "webhook" ? `${location.origin}/api/hook/${editingCc.hook_token}` : "");
+
+function applyKind() {
+  const hook = ccKind === "webhook";
+  const chat = ccKind === "chat";
+  $$("#ccKind [data-kind]").forEach((b) => b.classList.toggle("active", b.dataset.kind === ccKind));
+  $("#ccHookBox").hidden = !hook;
+  $("#ccSchedBox").hidden = ccKind !== "schedule";
+  $$("#ccTrigPanel .fx-chat-only").forEach((el) => (el.hidden = !chat));
+  $("#ccSigPrefix").textContent = { webhook: "🪝 webhook", schedule: "⏰ jadwal" }[ccKind] ?? "!custom";
+  $("#ccTrigger").placeholder = { webhook: "notif-bayar", schedule: "sapa-pagi" }[ccKind] ?? "deletetask {id} {alasan}";
+  $("#ccHookTest").hidden = chat;
+  $("#ccTestBody").hidden = !hook;
+  $("#ccHookRun").textContent = hook ? "▶ Jalankan" : "▶ Jalankan sekarang";
+  $("#ccChatInput").hidden = !chat;
+  if (ccKind === "schedule") previewCron();
+  $$("#ccAdd [data-add]").forEach((b) => (b.hidden = Boolean(NODE_TYPES[b.dataset.add].kind) && NODE_TYPES[b.dataset.add].kind !== ccKind));
+  const url = hookUrl();
+  $("#ccHookUrl").value = url;
+  $("#ccListen").disabled = !url;
+  $("#ccRegen").hidden = !url;
+  const secret = $("#ccHookSecret").value.trim();
+  $("#ccHookCurl").textContent = [
+    `curl -X POST "${url || "https://domain/api/hook/<token>"}"`,
+    `  -H "Content-Type: application/json"`,
+    ...(secret ? [`  -H "x-webhook-secret: ${secret}"`] : []),
+    `  -d '{"nomor": "08123456789", "pesan": "Halo dari webhook"}'`,
+  ].join(" \\\n");
+  liveNodes().forEach((n) => refreshNode(n.id)); // tanda ⚠️ ikut jenis trigger
+  if (curNode) openDrawer(curNode);
+  renderParams();
+}
+
+$("#ccKind").addEventListener("click", (e) => {
+  const k = e.target.closest("[data-kind]")?.dataset.kind;
+  if (!k || k === ccKind) return;
+  ccKind = k;
+  markDirty();
+  applyKind();
+});
+$("#ccHookSecret").addEventListener("input", () => applyKind());
+$("#ccHookCopy").addEventListener("click", () => hookUrl() && copyText(hookUrl(), "URL webhook"));
+$("#ccRegen").addEventListener("click", async () => {
+  if (!(await confirmDialog("Ganti URL webhook?", "URL lama langsung tidak berlaku. Aplikasi yang memakai URL lama harus diperbarui."))) return;
+  regenToken = true;
+  $("#ccForm").requestSubmit();
+});
+
+// Tunggu 1 request ke URL webhook (long-poll), lalu pakai body-nya sebagai data tes
+$("#ccListen").addEventListener("click", async () => {
+  if (!editingCc || dirty) return toast("Simpan dulu perubahan sebelum menunggu request tes", "error");
+  const btn = $("#ccListen");
+  btn.disabled = true;
+  btn.textContent = "🎧 Menunggu request… (50 detik)";
+  $("#ccListenInfo").textContent = "Kirim request ke URL di atas sekarang. Request ini hanya ditangkap, flow tidak dijalankan.";
+  try {
+    const req = await api(`/custom-commands/${encodeURIComponent(editingCc.id)}/listen`);
+    if (req?.method) {
+      lastRequest = req;
+      $("#ccTestBody").value = JSON.stringify(req.body ?? {}, null, 2);
+      $("#ccListenInfo").textContent = `✅ Request ${req.method} diterima. Body sudah diisi di panel Tes, field-nya muncul di daftar variabel.`;
+      $("#ccTest").hidden = false;
+      renderVars();
+    } else $("#ccListenInfo").textContent = "Tidak ada request masuk dalam 50 detik.";
+  } catch (error) {
+    $("#ccListenInfo").textContent = `Gagal: ${error.message}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "🎧 Tunggu request tes";
+  }
+});
+$("#ccHookRun").addEventListener("click", runTest);
+
+// Cari array pertama di hasil tes terakhir untuk contoh loop
+function loopSnippet() {
+  const src = { ...(lastVars ?? {}), ...(lastRequest ? { body: lastRequest.body } : {}) };
+  for (const [k, v] of Object.entries(src)) {
+    const [path, arr] = Array.isArray(v?.data) ? [`${k}.data`, v.data] : Array.isArray(v) ? [k, v] : [];
+    if (!arr?.length) continue;
+    const first = arr[0];
+    const field = first && typeof first === "object" ? Object.keys(first).find((f) => typeof first[f] === "string") ?? Object.keys(first)[0] : "this";
+    return `{{#each ${path} limit=20}}\n{{@no}}. {{${field ?? "this"}}}\n{{else}}\nData kosong\n{{/each}}`;
+  }
+  return "{{#each res.data limit=20}}\n{{@no}}. {{title}}\n{{else}}\nData kosong\n{{/each}}";
+}
+const insertAt = (field, text) => {
+  const { selectionStart: a, selectionEnd: b, value } = field;
+  field.value = value.slice(0, a) + text + value.slice(b);
+  field.focus();
+  field.setSelectionRange(a + text.length, a + text.length);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+$("#ccNodeFields").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-snippet]")) return;
+  const field = $('#ccNodeFields [data-f="text"]');
+  if (field) insertAt(field, loopSnippet());
+});
+// Tab di editor kode = 2 spasi (bukan pindah fokus)
+$("#ccNodeFields").addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey && e.target.matches(".code-field")) {
+    e.preventDefault();
+    insertAt(e.target, "  ");
+  }
+});
+$("#ccNodeWide").addEventListener("click", () => $("#ccDrawer").classList.toggle("full"));
+
+/* ── Trigger jadwal: preset → cron ── */
+const DAYS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const PRESETS = [
+  ["minutes", /^\*\/(\d+) \* \* \* \*$/],
+  ["hourly", /^(\d+) \* \* \* \*$/],
+  ["daily", /^(\d+) (\d+) \* \* \*$/],
+  ["weekly", /^(\d+) (\d+) \* \* ([\d,]+)$/],
+  ["monthly", /^(\d+) (\d+) (\d+) \* \*$/],
+];
+const pad2 = (n) => String(n).padStart(2, "0");
+const timeInput = (h, m) => `<label class="field"><span>Jam (WIB)</span><input type="time" data-p="time" value="${pad2(h)}:${pad2(m)}" /></label>`;
+
+// Isi kolom preset dari cron yang ada (kalau bentuknya cocok salah satu preset)
+function loadPreset() {
+  const cron = $("#ccCron").value.trim();
+  const [preset, m] = PRESETS.map(([p, re]) => [p, cron.match(re)]).find(([, m]) => m) ?? ["custom", null];
+  $("#ccPreset").value = preset;
+  const v = m ? m.slice(1).map(Number) : [];
+  $("#ccPresetFields").innerHTML = {
+    minutes: `<label class="field"><span>Setiap … menit</span><input type="number" min="1" max="59" data-p="n" value="${v[0] ?? 15}" /></label>`,
+    hourly: `<label class="field"><span>Pada menit ke-</span><input type="number" min="0" max="59" data-p="min" value="${v[0] ?? 0}" /></label>`,
+    daily: timeInput(v[1] ?? 7, v[0] ?? 0),
+    weekly:
+      `<div class="field"><span>Hari</span><div class="fx-days">${DAYS.map((d, i) => `<label><input type="checkbox" data-p="day" value="${i}" ${(m?.[3] ? m[3].split(",").map(Number) : [1, 2, 3, 4, 5]).includes(i) ? "checked" : ""}/><span>${d}</span></label>`).join("")}</div></div>` +
+      timeInput(v[1] ?? 7, v[0] ?? 0),
+    monthly: `<label class="field"><span>Tanggal</span><input type="number" min="1" max="31" data-p="date" value="${v[2] ?? 1}" /></label>` + timeInput(v[1] ?? 8, v[0] ?? 0),
+    custom: "",
+  }[preset];
+}
+
+// Kolom preset → tulis cron
+function buildCron() {
+  const get = (k) => $(`#ccPresetFields [data-p="${k}"]`)?.value;
+  const [h, mi] = (get("time") || "07:00").split(":").map(Number);
+  const days = $$('#ccPresetFields [data-p="day"]:checked').map((c) => c.value);
+  const cron = {
+    minutes: `*/${Math.min(59, Math.max(1, Number(get("n")) || 15))} * * * *`,
+    hourly: `${Number(get("min")) || 0} * * * *`,
+    daily: `${mi} ${h} * * *`,
+    weekly: `${mi} ${h} * * ${days.join(",") || "1"}`,
+    monthly: `${mi} ${h} ${Number(get("date")) || 1} * *`,
+  }[$("#ccPreset").value];
+  if (cron) $("#ccCron").value = cron;
+  previewCron();
+  markDirty();
+}
+
+let cronTimer;
+function previewCron() {
+  clearTimeout(cronTimer);
+  cronTimer = setTimeout(async () => {
+    const expr = $("#ccCron").value.trim();
+    $$("#ccCanvas .t-trigger .fx-sum").forEach((el) => (el.textContent = nodeSummary("trigger", {})));
+    try {
+      const { next } = await api(`/custom-commands/cron-preview?expr=${encodeURIComponent(expr)}`);
+      const fmt = (iso) => new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      $("#ccCronNext").className = "cc-hint fx-next";
+      $("#ccCronNext").textContent = next.length ? `Jalan berikutnya: ${next.map(fmt).join(" · ")} WIB` : "Tidak ada jadwal dalam 1 tahun ke depan";
+    } catch (error) {
+      $("#ccCronNext").className = "cc-hint fx-next danger-text";
+      $("#ccCronNext").textContent = `⚠️ ${error.message}`;
+    }
+  }, 250);
+}
+
+const PRESET_DEFAULT = { minutes: "*/15 * * * *", hourly: "0 * * * *", daily: "0 7 * * *", weekly: "0 7 * * 1,2,3,4,5", monthly: "0 8 1 * *" };
+$("#ccPreset").addEventListener("change", () => {
+  const preset = $("#ccPreset").value;
+  if (preset === "custom") {
+    $("#ccPresetFields").innerHTML = "";
+    $("#ccCron").focus();
+  } else {
+    $("#ccCron").value = PRESET_DEFAULT[preset];
+    loadPreset(); // kolom preset diisi dari cron bawaan
+  }
+  previewCron();
+  markDirty();
+});
+$("#ccPresetFields").addEventListener("input", buildCron);
+$("#ccCron").addEventListener("input", () => {
+  $("#ccPreset").value = "custom";
+  $("#ccPresetFields").innerHTML = "";
+  previewCron();
+});
 
 $("#addCcBtn").addEventListener("click", () => openCcEditor());
 $("[data-new-cc]").addEventListener("click", () => openCcEditor());
@@ -1317,12 +1603,16 @@ $("#ccVars").addEventListener("click", (e) => {
   lastField.dispatchEvent(new Event("input", { bubbles: true }));
 });
 
+const toLabel = (to) => (to ? `<div class="bubble-to">→ ${esc(to.replace("@s.whatsapp.net", ""))}</div>` : "");
 const bubble = (o) =>
-  o.type === "reply"
-    ? `<div class="bubble bot">${esc(o.text)}</div>`
-    : o.type === "image"
-      ? `<div class="bubble bot"><img src="${esc(o.url)}" alt="" loading="lazy" onerror="this.replaceWith('🖼️ ' + this.src)" />${o.caption ? `<div>${esc(o.caption)}</div>` : ""}</div>`
-      : `<div class="bubble react">${esc(o.emoji)}</div>`;
+  ({
+    reply: () => `<div class="bubble bot">${toLabel(o.to)}${esc(o.text)}</div>`,
+    image: () =>
+      `<div class="bubble bot">${toLabel(o.to)}<img src="${esc(o.url)}" alt="" loading="lazy" onerror="this.replaceWith('🖼️ ' + this.src)" />${o.caption ? `<div>${esc(o.caption)}</div>` : ""}</div>`,
+    react: () => `<div class="bubble react">${esc(o.emoji)}</div>`,
+    respond: () => `<div class="bubble sys"><b>↩️ Respon ${esc(o.status)}</b>\n${esc(o.body)}</div>`,
+    log: () => `<div class="bubble sys mono"><b>💻 console.log</b>\n${esc(o.lines.join("\n"))}</div>`,
+  })[o.type]?.() ?? "";
 
 function markTrace(trace = [], failed = false) {
   $$("#ccCanvas .fx-ran, #ccCanvas .fx-err").forEach((el) => el.classList.remove("fx-ran", "fx-err"));
@@ -1331,14 +1621,28 @@ function markTrace(trace = [], failed = false) {
 
 async function runTest() {
   if (!checkGraph()) return;
-  const btn = $("#ccTestBtn");
+  const hook = ccKind === "webhook";
+  const btn = ccKind === "chat" ? $("#ccTestBtn") : $("#ccHookRun");
   const args = $("#ccTestArgs").value.trim();
-  const sent = `${$("#ccTestPrefix").textContent} ${args}`.trim();
+  let request;
+  if (hook) {
+    try {
+      const raw = $("#ccTestBody").value.trim();
+      request = { body: raw ? JSON.parse(raw) : {}, query: lastRequest?.query ?? {}, headers: lastRequest?.headers ?? {}, method: lastRequest?.method ?? "POST" };
+    } catch {
+      return toast("Body contoh harus JSON yang valid", "error");
+    }
+  }
+  const sent = hook
+    ? `🪝 ${request.method} ${JSON.stringify(request.body)}`
+    : ccKind === "schedule"
+      ? `⏰ Jalankan sekarang (${$("#ccCron").value.trim()})`
+      : `${$("#ccTestPrefix").textContent} ${args}`.trim();
   btn.disabled = true;
   markTrace();
   $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble bot typing">mengetik…</div>`;
   try {
-    const r = await api("/custom-commands/test", { method: "POST", body: { ...ccBody(), args } });
+    const r = await api("/custom-commands/test", { method: "POST", body: { ...ccBody(), args, request } });
     $("#ccChat").innerHTML =
       `<div class="bubble user">${esc(sent)}</div>` +
       (r.output.map(bubble).join("") || `<p class="chat-empty">Bot tidak mengirim apa-apa.</p>`) +
@@ -1368,8 +1672,10 @@ $("#ccForm").addEventListener("submit", async (e) => {
     const saved = editingCc
       ? await api(`/custom-commands/${encodeURIComponent(editingCc.id)}`, { method: "PUT", body: ccBody() })
       : await api("/custom-commands", { method: "POST", body: ccBody() });
-    toast("Command disimpan, langsung aktif di bot");
+    toast(saved.kind === "webhook" ? "Webhook disimpan, URL langsung aktif" : "Command disimpan, langsung aktif di bot");
     editingCc = saved;
+    regenToken = false;
+    applyKind();
     setClean();
     $("#ccDelete").hidden = false;
     VIEWS.ccedit.title = `!custom ${saved.trigger}`;
@@ -1499,6 +1805,31 @@ const DOCS = [
       [500, { message: "Pesan gagal dikirim" }],
     ],
     notes: ["Batas 15 request per menit per API key. Respon 429 berupa teks biasa, bukan JSON."],
+  },
+  {
+    id: "hook",
+    method: "POST",
+    path: "/api/hook/<token>",
+    title: "Webhook custom command",
+    desc: "Menjalankan flow di menu Command yang triggernya Webhook. URL lengkap (dengan token) ada di editor command → Trigger. GET/PUT/PATCH/DELETE juga diterima.",
+    auth: null,
+    kind: "json",
+    params: [
+      ["(bebas)", "JSON / form", false, "Body bebas, dibaca di flow sebagai {{body.xxx}}. Query string → {{query.xxx}}, header → {{headers.xxx}}"],
+      ["x-webhook-secret", "header", false, "Wajib kalau secret diisi di editor"],
+    ],
+    example: { nomor: "08123456789", pesan: "Halo dari webhook" },
+    responses: [
+      [202, { ok: true }],
+      [401, { ok: false, message: "x-webhook-secret salah" }],
+      [404, { ok: false, message: "Webhook tidak ditemukan" }],
+      [429, { ok: false, message: "Terlalu banyak request ke webhook ini, coba lagi nanti." }],
+      [503, { ok: false, message: "Bot WhatsApp sedang offline" }],
+    ],
+    notes: [
+      "Tanpa node Respon webhook: dibalas 202 langsung, flow jalan di belakang. Dengan node Respon: status & body sesuai node itu (maks tunggu 15 detik).",
+      "Batas 30 request per menit per webhook, body maksimal 100 KB.",
+    ],
   },
   {
     id: "cek-token",

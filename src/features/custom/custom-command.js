@@ -1,59 +1,146 @@
 import axios from "axios";
+import crypto from "node:crypto";
 import prisma from "../../config/db.js";
+import { runCode } from "./code-sandbox.js";
+import { parseCron } from "./cron.js";
 
 /**
- * Custom command: command bot yang dibuat dari dashboard admin.
- * Dipanggil lewat "!custom <trigger> <argumen>", jadi DB hanya dicek untuk pesan
- * berawalan !custom (tidak ada cache, tidak ada pengecekan di pesan lain).
+ * Custom command: flow bot yang dibuat dari dashboard admin.
  *
- * Parameter: format "deletetask {id} {alasan}" → user kirim "!custom deletetask 12 salah input"
- * → {{id}} = "12", {{alasan}} = "salah input" (parameter terakhir mengambil sisa teks).
+ * Dua jenis trigger (kolom `kind`):
+ *   chat     "!custom <trigger> <argumen>" — DB hanya dicek untuk pesan berawalan !custom.
+ *            Format "deletetask {id} {alasan}" → {{id}}, {{alasan}} (parameter terakhir ambil sisa teks).
+ *   webhook  POST/GET /api/hook/<hook_token> → {{body.x}}, {{query.x}}, {{headers.x}}, {{method}}.
+ *   schedule jadwal cron WIB di kolom `schedule` (lihat cron.js) → {{now.jam}}, {{now.tanggal}}, {{now.hari}}.
  *
  * Flow = graph { nodes, edges } dari editor drag & drop. Jalan mulai dari node "trigger"
- * mengikuti garis. Semua teks bisa memakai {{nama}}; tambahkan |url untuk encode URL.
+ * mengikuti garis. Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
  *
- *   trigger                                         titik mulai (1 per flow)
- *   reply  { text }                                 balas teks
- *   image  { url, caption }                         kirim gambar dari URL
- *   react  { emoji }                                reaksi emoji
- *   http   { method, url, headers, body, save_as }  hit API → {{save_as.status}}, {{save_as.data.x}}
- *   if     { cond }                                 cabang: port "true" / "false"
- *   set    { name, value }                          simpan variabel
- *   stop                                            hentikan flow
+ *   reply    { text, to? }                           kirim teks (to kosong = balas pengirim)
+ *   image    { url, caption, to? }                   kirim gambar dari URL
+ *   react    { emoji }                               reaksi emoji (chat saja)
+ *   http     { method, url, headers, body, save_as } hit API → {{res.status}}, {{res.data.x}}
+ *   code     { code, save_as }                       JavaScript (sandbox QuickJS) → {{out...}}
+ *   if       { cond }                                cabang "true" / "false"
+ *   set      { name, value }                         simpan variabel
+ *   respond  { status, body }                        balasan HTTP ke pemanggil webhook
+ *   stop                                             hentikan flow
  *
- * Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
+ * Template: {{path}}, filter {{x|url}} {{x|count}} {{x|join:, }} {{x|yesno:✅,⏳}} {{x|rupiah}},
+ * loop {{#each res.data limit=10 where="{{done}} == true"}} {{@no}}. {{title}} {{else}} kosong {{/each}}.
  * Flow lama (array langkah berurutan) otomatis diubah jadi graph lewat toGraph().
  */
 
-export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "if", "set", "stop"];
+export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "code", "if", "set", "respond", "stop"];
+export const KINDS = ["chat", "webhook", "schedule"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const MAX_NODES = 50;
 const MAX_RUN = 100; // batas eksekusi node per pesan, supaya flow yang berputar tidak jalan terus
+const MAX_EACH = 100; // batas item per loop {{#each}}
+const MAX_TEXT = 4000; // pesan WA dipotong di sini
+const MAX_FIELD = 20000;
 
 export const PREFIX = "!custom";
 
-/** Ambil custom command aktif berdasarkan trigger (null kalau tidak ada). */
+/** Ambil custom command chat aktif berdasarkan trigger (null kalau tidak ada). */
 export const findCustomCommand = async (trigger) => {
   const cmd = await prisma.customCommand.findUnique({ where: { trigger } });
-  return cmd?.active ? { ...cmd, steps: toGraph(JSON.parse(cmd.steps)) } : null;
+  return cmd?.active && cmd.kind !== "webhook" ? { ...cmd, steps: toGraph(JSON.parse(cmd.steps)) } : null;
 };
 
 export const listCustomTriggers = async () =>
   prisma.customCommand.findMany({
-    where: { active: true },
+    where: { active: true, kind: "chat" },
     select: { trigger: true, description: true },
     orderBy: { trigger: "asc" },
   });
 
 /* ── Template ───────────────────────────────────────────────────── */
 const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+const toStr = (v) => (v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
+const truthy = (s) => !["", "false", "0", "null", "undefined", "[]", "{}"].includes(String(s).trim());
 
-export const render = (tpl, vars) =>
-  String(tpl ?? "").replace(/\{\{\s*([\w.]+)\s*(\|\s*url\s*)?\}\}/g, (_, path, url) => {
-    const v = getPath(vars, path);
-    const s = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
-    return url ? encodeURIComponent(s) : s;
+const FILTERS = {
+  url: (v) => encodeURIComponent(toStr(v)),
+  count: (v) => (Array.isArray(v) || typeof v === "string" ? v.length : v && typeof v === "object" ? Object.keys(v).length : 0),
+  join: (v, sep = ", ") => (Array.isArray(v) ? v.map(toStr).join(sep.replaceAll("\\n", "\n")) : toStr(v)),
+  yesno: (v, arg = "ya,tidak") => {
+    const [yes, no = ""] = arg.split(",");
+    return truthy(toStr(v)) ? yes : no;
+  },
+  rupiah: (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? toStr(v) : `Rp${Number(v).toLocaleString("id-ID")}`),
+};
+
+const VAR_RE = /\{\{\s*([@\w.]+)\s*((?:\|\s*\w+(?::[^|}]*)?\s*)*)\}\}/g;
+
+const renderVars = (tpl, scope) =>
+  tpl.replace(VAR_RE, (_, path, filters) => {
+    let v = getPath(scope, path);
+    for (const f of filters.split("|").slice(1)) {
+      const [, name, arg] = f.trimStart().match(/^(\w+)\s*(?::([\s\S]*))?$/) ?? []; // arg tidak di-trim: "join: - "
+      if (FILTERS[name]) v = FILTERS[name](v, arg);
+    }
+    return toStr(v);
   });
+
+// Tag blok: {{#each path opsi="..."}}, {{else}}, {{/each}}. Nilai opsi boleh berisi {{...}} (dalam kutip).
+const BLOCK_RE = /\{\{\s*(?:#each\s+([@\w.]+)((?:\s+\w+=(?:"[^"]*"|[^\s}]+))*)|(\/each)|(else))\s*\}\}/g;
+
+/** Pecah template jadi pohon: teks biasa + blok each (bisa bersarang). */
+const parseBlocks = (tpl) => {
+  const root = { parts: [] };
+  const stack = [root];
+  const out = () => (stack.at(-1).inElse ? stack.at(-1).elseParts : stack.at(-1).parts);
+  let last = 0;
+  for (const m of tpl.matchAll(BLOCK_RE)) {
+    out().push(tpl.slice(last, m.index));
+    last = m.index + m[0].length;
+    if (m[1]) {
+      const opts = Object.fromEntries([...m[2].matchAll(/(\w+)=(?:"([^"]*)"|([^\s}]+))/g)].map((o) => [o[1], o[2] ?? o[3]]));
+      const block = { path: m[1], opts, parts: [], elseParts: [] };
+      out().push(block);
+      stack.push(block);
+    } else if (m[3] && stack.length > 1) stack.pop();
+    else if (m[4] && stack.length > 1) stack.at(-1).inElse = true;
+    else out().push(m[0]); // {{else}}/{{/each}} tanpa pasangan: biarkan apa adanya
+  }
+  out().push(tpl.slice(last));
+  return root;
+};
+
+const renderParts = (parts, scope) =>
+  parts
+    .map((p) => {
+      if (typeof p === "string") return renderVars(p, scope);
+      let list = getPath(scope, p.path);
+      if (list && typeof list === "object" && !Array.isArray(list)) list = Object.values(list);
+      if (!Array.isArray(list)) list = [];
+      const limit = Math.min(Number.parseInt(p.opts.limit, 10) || MAX_EACH, MAX_EACH);
+      const items = [];
+      for (const item of list) {
+        if (items.length >= limit) break;
+        // Field item dicari dulu, lalu jatuh ke variabel luar (lewat prototype)
+        const s = Object.assign(Object.create(scope), item && typeof item === "object" ? item : {}, { this: item });
+        if (p.opts.where && !evalCond(p.opts.where, s)) continue;
+        items.push(s);
+      }
+      if (!items.length) return renderParts(p.elseParts, scope).replace(/^\n/, "");
+      return items
+        .map((s, i) => {
+          s["@index"] = i;
+          s["@no"] = i + 1;
+          return renderParts(p.parts, s).replace(/^\n/, ""); // baris baru tepat setelah tag pembuka tidak ikut
+        })
+        .join("");
+    })
+    .join("");
+
+export const render = (tpl, vars) => {
+  const s = String(tpl ?? "");
+  return s.includes("{{#each") ? renderParts(parseBlocks(s).parts, vars) : renderVars(s, vars);
+};
+
+const cap = (s) => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}\n…(dipotong)` : s);
 
 // Kondisi: "{{res.ok}}", "!{{res.ok}}", atau perbandingan "{{res.status}} == 200" (==, !=, >, <, >=, <=, contains)
 export const evalCond = (cond, vars) => {
@@ -74,8 +161,7 @@ export const evalCond = (cond, vars) => {
     }
   }
   const negate = raw.startsWith("!");
-  const v = render(negate ? raw.slice(1) : raw, vars).trim();
-  const ok = !["", "false", "0", "null", "undefined", "[]", "{}"].includes(v);
+  const ok = truthy(render(negate ? raw.slice(1) : raw, vars));
   return negate ? !ok : ok;
 };
 
@@ -99,6 +185,16 @@ export const toGraph = (steps) => {
     tails = [[id, "out"], ...(entry !== id ? [[entry, "false"]] : [])];
   });
   return { nodes, edges };
+};
+
+/** "08xx" / "628xx" / "628xx@s.whatsapp.net" / "1203…@g.us" → JID WhatsApp. */
+export const toJid = (raw) => {
+  const s = String(raw ?? "").trim();
+  if (/^[\w.-]+@(s\.whatsapp\.net|g\.us|lid)$/.test(s)) return s;
+  let d = s.replace(/[\s+()-]/g, "");
+  if (d.startsWith("0")) d = `62${d.slice(1)}`;
+  if (!/^\d{8,20}$/.test(d)) throw new Error(`Nomor tujuan tidak valid: "${s}"`);
+  return `${d}@s.whatsapp.net`;
 };
 
 /* ── Eksekusi ───────────────────────────────────────────────────── */
@@ -128,8 +224,9 @@ const httpStep = async (step, vars) => {
 /**
  * Jalankan flow (graph). Cabang yang punya beberapa garis keluar dijalankan berurutan.
  * @param {{nodes: object[], edges: object[]}|object[]} graph
- * @param {object} vars  variabel awal (args, nomor, nama, ...)
- * @param {{ reply, image, react }} io  cara mengirim output (bot WA atau collector untuk test)
+ * @param {object} vars  variabel awal (args, nomor, nama, body, ...)
+ * @param {{ reply(text, to), image(url, caption, to), react(emoji), respond?(status, body), log?(lines) }} io
+ *        cara mengirim output (bot WA, webhook, atau collector untuk test). `to` = tujuan hasil render ("" = pengirim)
  * @param {string[]} [trace]  diisi id node yang dijalankan (untuk highlight di editor)
  */
 export const runFlow = async (graph, vars, io, trace = []) => {
@@ -146,10 +243,10 @@ export const runFlow = async (graph, vars, io, trace = []) => {
     let port = "out";
     switch (n.type) {
       case "reply":
-        await io.reply(render(n.text, vars));
+        await io.reply(cap(render(n.text, vars)), render(n.to, vars).trim());
         break;
       case "image":
-        await io.image(render(n.url, vars), render(n.caption, vars));
+        await io.image(render(n.url, vars), cap(render(n.caption, vars)), render(n.to, vars).trim());
         break;
       case "react":
         await io.react(render(n.emoji, vars));
@@ -157,11 +254,20 @@ export const runFlow = async (graph, vars, io, trace = []) => {
       case "http":
         vars[n.save_as || "res"] = await httpStep(n, vars);
         break;
+      case "code": {
+        const { result, logs } = await runCode(n.code, vars);
+        if (logs.length) await io.log?.(logs);
+        vars[n.save_as || "out"] = result;
+        break;
+      }
       case "set":
         vars[n.name] = render(n.value, vars);
         break;
       case "if":
         port = evalCond(n.cond, vars) ? "true" : "false";
+        break;
+      case "respond":
+        await io.respond?.(Number.parseInt(render(n.status, vars), 10) || 200, render(n.body, vars));
         break;
       case "stop":
         return vars;
@@ -191,17 +297,31 @@ export const prepareVars = (cmd, args, { nomor, sender, nama }) => {
   return { vars };
 };
 
+const HIDDEN_HEADERS = ["authorization", "cookie", "x-api-key", "x-webhook-secret", "proxy-authorization"];
+
+/** Variabel awal flow webhook dari request Express. */
+export const webhookVars = (req, trigger) => ({
+  body: req.body ?? {},
+  query: { ...req.query },
+  headers: Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HIDDEN_HEADERS.includes(k))),
+  method: req.method,
+  trigger,
+});
+
 /** Dipanggil router: jalankan custom command untuk pesan WA. */
 export const runCustomCommand = async (ctx, cmd, user) => {
   const { usage, vars } = prepareVars(cmd, ctx.args, { ...ctx, nama: user?.nama });
   if (usage) return ctx.reply(usage);
   await runFlow(cmd.steps, vars, {
-    reply: (text) => text && ctx.reply(text),
-    image: (url, caption) => ctx.send({ image: { url }, caption }),
+    reply: (text, to) => text && (to ? ctx.sock.sendMessage(toJid(to), { text }) : ctx.reply(text)),
+    image: (url, caption, to) =>
+      to ? ctx.sock.sendMessage(toJid(to), { image: { url }, caption }) : ctx.send({ image: { url }, caption }),
     react: (emoji) => ctx.react(emoji),
   });
   return true;
 };
+
+export const newHookToken = () => crypto.randomBytes(24).toString("base64url");
 
 /* ── Validasi input dashboard ───────────────────────────────────── */
 const isJson = (s) => {
@@ -213,30 +333,46 @@ const isJson = (s) => {
   }
 };
 
-const validateNode = (s) => {
+const RESERVED = ["args", "argv", "nomor", "sender", "nama", "trigger", "body", "query", "headers", "method", "now"];
+const varNameError = (name) =>
+  !/^\w{1,64}$/.test(name ?? "")
+    ? "nama variabel hanya huruf/angka/_"
+    : RESERVED.includes(name)
+      ? `nama variabel "${name}" sudah dipakai sistem`
+      : null;
+
+const validateNode = (s, kind) => {
   const n = `Node "${s?.type ?? "?"}"`;
   if (!STEP_TYPES.includes(s?.type)) return `${n}: tipe tidak dikenal`;
+  for (const [k, v] of Object.entries(s)) if (String(v).length > MAX_FIELD) return `${n}: kolom ${k} terlalu panjang`;
   if (s.type === "reply" && !String(s.text ?? "").trim()) return `${n}: teks wajib diisi`;
   if (s.type === "react" && !String(s.emoji ?? "").trim()) return `${n}: emoji wajib diisi`;
   if (s.type === "if" && !String(s.cond ?? "").trim()) return `${n}: kondisi wajib diisi`;
-  if (s.type === "set" && !/^\w+$/.test(s.name ?? "")) return `${n}: nama variabel hanya huruf/angka/_`;
+  if (s.type === "code" && !String(s.code ?? "").trim()) return `${n}: kode wajib diisi`;
+  if (s.type === "set" && varNameError(s.name)) return `${n}: ${varNameError(s.name)}`;
+  if (["http", "code"].includes(s.type) && s.save_as && varNameError(s.save_as)) return `${n}: ${varNameError(s.save_as)}`;
   if (s.type === "image" && !/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL gambar harus http/https`;
   if (s.type === "http") {
     if (!/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL harus http/https`;
     if (s.method && !METHODS.includes(s.method)) return `${n}: method tidak valid`;
     // Header boleh berisi {{var}}; cek JSON-nya dengan variabel kosong
     if (s.headers?.trim() && !isJson(render(s.headers, {}))) return `${n}: headers harus JSON`;
-    if (s.save_as && !/^\w+$/.test(s.save_as)) return `${n}: nama variabel hanya huruf/angka/_`;
   }
+  if (s.type === "respond" && s.status && !/^(\d{3}|\{\{.+\}\})$/.test(String(s.status).trim())) return `${n}: status harus angka 3 digit`;
+  // Webhook & jadwal tidak punya chat pengirim: tujuan wajib ditulis, reaksi tidak bisa
+  if (kind !== "chat") {
+    if (s.type === "react") return `${n}: reaksi hanya untuk trigger Pesan WA`;
+    if (["reply", "image"].includes(s.type) && !String(s.to ?? "").trim()) return `${n}: isi "Kirim ke" (nomor/grup tujuan)`;
+  }
+  if (s.type === "respond" && kind !== "webhook") return `${n}: Respon webhook hanya untuk trigger webhook`;
   return null;
 };
 
-const RESERVED = ["args", "argv", "nomor", "sender", "nama", "trigger"];
-const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value"];
+const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to"];
 const PORTS = ["out", "true", "false"];
 
 /** Validasi & bersihkan graph dari editor. Mengembalikan { error } atau { graph }. */
-const cleanGraph = (input) => {
+const cleanGraph = (input, kind) => {
   const { nodes, edges = [] } = toGraph(input ?? []);
   if (!Array.isArray(nodes) || !Array.isArray(edges)) return { error: "Format flow tidak valid" };
   if (nodes.length > MAX_NODES) return { error: `Flow maksimal ${MAX_NODES} node` };
@@ -244,7 +380,7 @@ const cleanGraph = (input) => {
   if (nodes.length < 2) return { error: "Flow minimal 1 node selain trigger" };
   const ids = new Set();
   for (const s of nodes) {
-    const err = validateNode(s);
+    const err = validateNode(s, kind);
     if (err) return { error: err };
     if (!/^\w{1,32}$/.test(String(s.id)) || ids.has(String(s.id))) return { error: "ID node tidak valid" };
     ids.add(String(s.id));
@@ -267,6 +403,8 @@ const cleanGraph = (input) => {
 };
 
 export const customCommandFields = (body) => {
+  const kind = body.kind ?? "chat";
+  if (!KINDS.includes(kind)) return { error: "Jenis trigger tidak valid" };
   // Format: "deletetask {id} {alasan}" (awalan !custom boleh ikut diketik)
   const [trigger = "", ...rest] = String(body.trigger ?? "")
     .trim()
@@ -274,25 +412,38 @@ export const customCommandFields = (body) => {
     .split(/\s+/);
   if (!/^[^\s{}]{1,64}$/.test(trigger)) return { error: "Nama command wajib diisi, satu kata (maks 64 karakter)" };
   const params = [];
-  for (const tok of rest) {
+  for (const tok of kind === "chat" ? rest : []) {
     const name = tok.match(/^\{(\w+)\}$/)?.[1];
     if (!name) return { error: `Parameter "${tok}" harus berbentuk {nama}, contoh: deletetask {id}` };
     if (RESERVED.includes(name) || params.includes(name)) return { error: `Nama parameter {${name}} sudah dipakai` };
     params.push(name);
   }
-  const { graph, error } = cleanGraph(body.steps);
+  const { graph, error } = cleanGraph(body.steps, kind);
   if (error) return { error };
   const cost = Number.parseInt(body.cost, 10) || 0;
   if (cost < 0) return { error: "Biaya token tidak boleh minus" };
+  const schedule = String(body.schedule ?? "").trim().replace(/\s+/g, " ");
+  if (kind === "schedule") {
+    try {
+      parseCron(schedule);
+    } catch (e) {
+      return { error: e.message };
+    }
+  }
+  const secret = String(body.hook_secret ?? "").trim();
+  if (secret.length > 200) return { error: "Secret webhook terlalu panjang" };
   return {
     data: {
+      kind,
       trigger: trigger.toLowerCase(),
       params: params.join(" "),
       description: String(body.description ?? "").trim() || null,
       usage: String(body.usage ?? "").trim() || null,
-      cost,
-      owner_only: Boolean(body.owner_only),
+      cost: kind === "chat" ? cost : 0,
+      owner_only: kind === "chat" && Boolean(body.owner_only),
       active: body.active === undefined ? true : Boolean(body.active),
+      hook_secret: secret || null,
+      schedule: kind === "schedule" ? schedule : null,
       steps: JSON.stringify(graph),
     },
   };

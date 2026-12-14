@@ -308,6 +308,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .badge-amber { background: var(--amber-soft); color: var(--amber); }
 .badge-red { background: var(--danger-soft); color: var(--danger); }
 .badge-gray { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.badge-blue { background: var(--blue-soft); color: var(--blue); }
 .token-pill { font-weight: 700; font-variant-numeric: tabular-nums; }
 .token-pill.zero { color: var(--danger); }
 
@@ -433,6 +434,7 @@ a.btn { text-decoration: none; }
 .t-reply { --c: var(--c-reply); } .t-http { --c: var(--c-http); } .t-image { --c: var(--c-image); }
 .t-react { --c: var(--c-react); } .t-stop { --c: var(--c-stop); } .t-trigger { --c: var(--c-trigger); }
 .t-if { --c: var(--c-if); } .t-set { --c: var(--c-set); }
+.t-code { --c: #db2777; } .t-respond { --c: #65a30d; }
 
 /* Daftar */
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
@@ -550,6 +552,40 @@ body.is-editor .view[data-view="ccedit"] { flex: 1; min-height: 0; }
 .fx-drawer-head h2 { flex: 1; display: flex; align-items: center; gap: 10px; margin: 0; font-size: 16px; min-width: 0; }
 .fx-drawer-head .fx-ico { width: 32px; height: 32px; font-size: 16px; }
 .fx-drawer-body { flex: 1; overflow-y: auto; padding: 18px; display: flex; flex-direction: column; gap: 18px; }
+.fx-drawer.wide { width: 600px; }
+.fx-drawer.full { width: 100%; }
+.has-drawer:has(.fx-drawer.wide) .fx-test { right: 600px; }
+.has-drawer:has(.fx-drawer.full) .fx-test { right: 0; }
+.field textarea.code-field {
+  font-family: var(--mono);
+  font-size: 12.5px; line-height: 1.6; tab-size: 2; white-space: pre; overflow-wrap: normal; overflow-x: auto;
+  min-height: 280px; resize: vertical; background: var(--surface-2);
+}
+.fx-drawer.full .code-field { min-height: 50vh; }
+.btn-sm { height: 34px; padding: 0 12px; font-size: 13px; }
+.fx-kind { display: flex; }
+.fx-kind button { flex: 1; }
+.fx-hook { padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.fx-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.fx-days label { cursor: pointer; }
+.fx-days input { position: absolute; opacity: 0; pointer-events: none; }
+.fx-days span {
+  display: inline-grid; place-items: center; min-width: 42px; height: 34px; padding: 0 8px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--surface); font-size: 13px; font-weight: 600; color: var(--muted);
+}
+.fx-days input:checked + span { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); }
+.fx-days input:focus-visible + span { box-shadow: 0 0 0 3px var(--primary-soft); }
+.fx-next { font-weight: 600; color: var(--primary); }
+.fx-next.danger-text { color: var(--danger); }
+.fx-hook-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.fx-hook-actions .btn { flex: 1; justify-content: center; }
+.fx-hook-test { display: flex; gap: 8px; align-items: stretch; margin: 10px 12px 12px; }
+.fx-hook-test textarea {
+  flex: 1; min-width: 0; resize: none; font-size: 12.5px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+}
+.bubble-to { font-size: 11px; font-weight: 700; color: var(--blue); margin-bottom: 2px; font-family: var(--mono); }
+.bubble.sys { align-self: stretch; max-width: none; background: var(--surface-2); border: 1px dashed var(--border); box-shadow: none; font-size: 12.5px; }
 .fx-vars { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
 
 /* Panel tes (naik dari bawah) */
@@ -695,3 +731,4 @@ body.is-editor .view[data-view="ccedit"] { flex: 1; min-height: 0; }
   .doc-params tr { padding: 10px 0; }
   .doc-params td.doc-info { text-align: right; }
 }
+.field input.mono, .field textarea.mono { font-family: var(--mono); }

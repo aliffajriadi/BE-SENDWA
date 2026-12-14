@@ -6,6 +6,7 @@ import { paymentRoutes } from "./routes/payment.routes.js";
 import { tokenRoutes } from "./routes/token.routes.js";
 import { adminRoutes } from "./routes/admin.routes.js";
 import { verificationRoutes } from "./routes/verification.routes.js";
+import { hookRoutes } from "./routes/hook.routes.js";
 
 const ADMIN_DIR = path.join(import.meta.dirname, "..", "web", "admin");
 const DOCS_DIR = path.join(import.meta.dirname, "..", "web", "docs");
@@ -28,6 +29,7 @@ export const createApp = (deps) => {
   app.get("/verify/:token", (req, res) => res.sendFile(VERIFY_PAGE));
 
   app.use("/api/admin", adminRoutes(deps));
+  app.use("/api/hook", hookRoutes(deps));
   app.use("/api", messageRoutes(deps));
   app.use("/api", paymentRoutes(deps));
   app.use("/api", tokenRoutes(deps));

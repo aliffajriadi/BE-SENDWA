@@ -286,7 +286,7 @@
         <form id="ccForm" class="fx" novalidate>
           <div class="fx-bar">
             <button type="button" class="icon-btn" id="ccBack" title="Kembali ke semua command" aria-label="Kembali">←</button>
-            <div class="cc-signature fx-sig"><span class="mono">!custom</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" aria-label="Format command" required /></div>
+            <div class="cc-signature fx-sig"><span class="mono" id="ccSigPrefix">!custom</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" aria-label="Format command" required /></div>
             <span class="fx-dirty" id="ccDirty" hidden>● <span class="hide-sm">Belum disimpan</span></span>
             <div class="fx-bar-actions">
               <label class="switch hide-sm" title="Command aktif di bot"><input type="checkbox" id="ccActive" checked /><span class="switch-track"></span><span>Aktif</span></label>
@@ -311,10 +311,12 @@
               <div class="fx-pal-list">
                 <button type="button" class="fx-pal t-reply" draggable="true" data-add="reply" title="Balas teks"><span class="fx-pal-ico">💬</span><span>Balas teks</span></button>
                 <button type="button" class="fx-pal t-http" draggable="true" data-add="http" title="Hit API"><span class="fx-pal-ico">🌐</span><span>Hit API</span></button>
+                <button type="button" class="fx-pal t-code" draggable="true" data-add="code" title="Code (JavaScript)"><span class="fx-pal-ico">💻</span><span>Code</span></button>
                 <button type="button" class="fx-pal t-if" draggable="true" data-add="if" title="Kondisi IF"><span class="fx-pal-ico">🔀</span><span>Kondisi IF</span></button>
                 <button type="button" class="fx-pal t-set" draggable="true" data-add="set" title="Set variabel"><span class="fx-pal-ico">📝</span><span>Set variabel</span></button>
                 <button type="button" class="fx-pal t-image" draggable="true" data-add="image" title="Gambar"><span class="fx-pal-ico">🖼️</span><span>Gambar</span></button>
                 <button type="button" class="fx-pal t-react" draggable="true" data-add="react" title="Reaksi"><span class="fx-pal-ico">😀</span><span>Reaksi</span></button>
+                <button type="button" class="fx-pal t-respond" draggable="true" data-add="respond" title="Respon webhook"><span class="fx-pal-ico">↩️</span><span>Respon webhook</span></button>
                 <button type="button" class="fx-pal t-stop" draggable="true" data-add="stop" title="Berhenti"><span class="fx-pal-ico">⛔</span><span>Berhenti</span></button>
               </div>
             </div>
@@ -332,17 +334,56 @@
             <aside class="fx-drawer" id="ccDrawer" hidden>
               <div class="fx-drawer-head">
                 <h2 id="ccDrawerTitle"></h2>
+                <button type="button" class="icon-btn" id="ccNodeWide" title="Perlebar panel" aria-label="Perlebar panel" hidden>⤢</button>
                 <button type="button" class="icon-btn danger" id="ccNodeDel" title="Hapus node" aria-label="Hapus node"><svg><use href="#i-trash"/></svg></button>
                 <button type="button" class="icon-btn" id="ccDrawerClose" title="Tutup (Esc)" aria-label="Tutup">✕</button>
               </div>
               <div class="fx-drawer-body">
                 <div class="stack" id="ccTrigPanel">
+                  <div class="field"><span>Jalan saat</span>
+                    <div class="segmented fx-kind" id="ccKind">
+                      <button type="button" data-kind="chat">💬 Pesan WA</button>
+                      <button type="button" data-kind="webhook">🪝 Webhook</button>
+                      <button type="button" data-kind="schedule">⏰ Jadwal</button>
+                    </div>
+                  </div>
+                  <div class="stack fx-hook" id="ccHookBox" hidden>
+                    <div class="field"><span>URL webhook <small class="muted">— rahasiakan</small></span>
+                      <div class="input-group"><input id="ccHookUrl" class="mono" readonly placeholder="Simpan dulu untuk mendapat URL" />
+                        <button type="button" class="icon-btn" id="ccHookCopy" title="Salin URL" aria-label="Salin URL"><svg><use href="#i-copy"/></svg></button></div>
+                    </div>
+                    <label class="field"><span>Secret <small class="muted">(opsional, wajib dikirim di header <code>x-webhook-secret</code>)</small></span>
+                      <input id="ccHookSecret" class="mono" autocomplete="off" placeholder="kosong = tanpa secret" /></label>
+                    <div class="fx-hook-actions">
+                      <button type="button" class="btn btn-ghost" id="ccListen">🎧 Tunggu request tes</button>
+                      <button type="button" class="btn btn-ghost" id="ccRegen" title="URL lama langsung tidak berlaku">🔄 Ganti URL</button>
+                    </div>
+                    <p class="muted cc-hint" id="ccListenInfo"></p>
+                    <details class="help"><summary>Contoh pemanggilan (cURL)</summary><pre class="test-out mono" id="ccHookCurl"></pre></details>
+                    <p class="muted cc-hint">Tanpa node <b>↩️ Respon webhook</b>, URL langsung membalas <code>202 {"ok":true}</code> dan flow jalan di belakang. Data request: <code>{{body.x}}</code> <code>{{query.x}}</code> <code>{{headers.x}}</code>.</p>
+                  </div>
+                  <div class="stack fx-hook" id="ccSchedBox" hidden>
+                    <label class="field"><span>Ulangi</span>
+                      <select class="select select-field" id="ccPreset">
+                        <option value="minutes">Setiap beberapa menit</option>
+                        <option value="hourly">Setiap jam</option>
+                        <option value="daily">Setiap hari</option>
+                        <option value="weekly">Hari tertentu tiap minggu</option>
+                        <option value="monthly">Tanggal tertentu tiap bulan</option>
+                        <option value="custom">Lanjutan (tulis cron)</option>
+                      </select></label>
+                    <div class="fx-preset" id="ccPresetFields"></div>
+                    <label class="field"><span>Cron <small class="muted">menit jam tanggal bulan hari · WIB</small></span>
+                      <input id="ccCron" class="mono" placeholder="0 7 * * *" autocomplete="off" spellcheck="false" /></label>
+                    <p class="cc-hint fx-next" id="ccCronNext"></p>
+                    <p class="muted cc-hint">Jadwal yang terlewat saat bot mati/offline tidak disusulkan. Waktu: <code>{{now.jam}}</code> <code>{{now.tanggal}}</code> <code>{{now.hari}}</code>.</p>
+                  </div>
                   <div class="cc-params" id="ccParams"></div>
                   <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
-                  <label class="field"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>
+                  <label class="field fx-chat-only"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>
                     <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !custom deletetask <id> <alasan>"></textarea></label>
-                  <label class="field"><span>Biaya token <small class="muted">(0 = gratis)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
-                  <label class="switch"><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
+                  <label class="field fx-chat-only"><span>Biaya token <small class="muted">(0 = gratis)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
+                  <label class="switch fx-chat-only"><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
                 </div>
                 <div class="stack" id="ccNodeFields"></div>
                 <details class="help" id="ccNodeOutBox" open hidden><summary>Hasil tes terakhir</summary><pre class="test-out mono" id="ccNodeOut"></pre></details>
@@ -361,7 +402,11 @@
                 <button type="button" class="icon-btn" id="ccTestClose" title="Tutup" aria-label="Tutup">✕</button>
               </div>
               <div class="chat" id="ccChat"></div>
-              <div class="chat-input">
+              <div class="fx-hook-test" id="ccHookTest" hidden>
+                <textarea id="ccTestBody" class="mono" rows="3" spellcheck="false" placeholder='Body JSON contoh, mis. {"phone": "08123456789", "amount": 15000}'></textarea>
+                <button type="button" class="btn btn-primary" id="ccHookRun">▶ Jalankan</button>
+              </div>
+              <div class="chat-input" id="ccChatInput">
                 <span class="mono muted" id="ccTestPrefix">!custom …</span>
                 <input id="ccTestArgs" placeholder="argumen, mis. 12 salah input" autocomplete="off" />
                 <button type="button" class="btn btn-primary" id="ccTestBtn" aria-label="Kirim"><svg><use href="#i-send"/></svg></button>

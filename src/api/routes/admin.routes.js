@@ -20,7 +20,11 @@ import {
   customCommandFields,
   runFlow,
   toGraph,
+  newHookToken,
+  toJid,
 } from "../../features/custom/custom-command.js";
+import { waitForHook, cancelWait } from "../../features/custom/webhook.js";
+import { nextRuns, nowVars } from "../../features/custom/cron.js";
 
 const toInt = (v, fallback = 0) => {
   const n = Number.parseInt(v, 10);
@@ -267,12 +271,17 @@ export const adminRoutes = ({ getStatus, getSock }) => {
   router.post("/custom-commands", async (req, res) => {
     const { data, error } = customCommandFields(req.body ?? {});
     if (error) return res.status(400).json({ message: error });
+    if (data.kind === "webhook") data.hook_token = newHookToken();
     await saveCustom(res, () => prisma.customCommand.create({ data }));
   });
 
   router.put("/custom-commands/:id", async (req, res) => {
     const { data, error } = customCommandFields(req.body ?? {});
     if (error) return res.status(400).json({ message: error });
+    const old = await prisma.customCommand.findUnique({ where: { id: req.params.id } });
+    if (!old) return res.status(404).json({ message: "Command tidak ditemukan" });
+    // Token webhook dibuat sekali; ganti hanya kalau diminta (URL bocor)
+    if (data.kind === "webhook" && (!old.hook_token || req.body.regenerate_token)) data.hook_token = newHookToken();
     await saveCustom(res, () => prisma.customCommand.update({ where: { id: req.params.id }, data }));
   });
 
@@ -281,23 +290,52 @@ export const adminRoutes = ({ getStatus, getSock }) => {
     res.json({ success: true });
   });
 
-  // Coba flow tanpa WhatsApp: output bot dikumpulkan & dikembalikan. Body: { steps, args, ... }
+  // Pratinjau jadwal: 3 waktu jalan berikutnya (WIB) atau pesan error
+  router.get("/custom-commands/cron-preview", (req, res) => {
+    try {
+      res.json({ next: nextRuns(String(req.query.expr ?? "")).map((d) => d.toISOString()) });
+    } catch (e) {
+      res.status(400).json({ message: e.message });
+    }
+  });
+
+  // Editor menunggu 1 request ke URL webhook (long-poll maks 50 detik, di bawah timeout proxy umum). 204 = tidak ada request.
+  router.get("/custom-commands/:id/listen", async (req, res) => {
+    req.on("close", () => !res.writableEnded && cancelWait(req.params.id));
+    const vars = await waitForHook(req.params.id, 50000);
+    if (res.writableEnded || req.destroyed) return;
+    vars ? res.json(vars) : res.status(204).end();
+  });
+
+  // Coba flow tanpa WhatsApp: output bot dikumpulkan & dikembalikan.
+  // Body: { steps, kind, args } untuk chat, atau { steps, kind, request: { body, query, headers, method } } untuk webhook
   router.post("/custom-commands/test", async (req, res) => {
     const { data, error } = customCommandFields({ trigger: "test", ...req.body });
     if (error) return res.status(400).json({ message: error });
     const output = [];
-    const { usage, vars } = prepareVars(data, String(req.body.args ?? "").trim(), {
-      nomor: "628000000000",
-      sender: "628000000000@s.whatsapp.net",
-      nama: "Tester",
-    });
-    if (usage) return res.json({ output: [{ type: "reply", text: usage }], vars: {}, trace: [] });
+    let vars;
+    if (data.kind === "schedule") {
+      vars = { trigger: data.trigger, now: nowVars() };
+    } else if (data.kind === "webhook") {
+      const r = req.body.request ?? {};
+      vars = { body: r.body ?? {}, query: r.query ?? {}, headers: r.headers ?? {}, method: r.method ?? "POST", trigger: data.trigger };
+    } else {
+      const prep = prepareVars(data, String(req.body.args ?? "").trim(), {
+        nomor: "628000000000",
+        sender: "628000000000@s.whatsapp.net",
+        nama: "Tester",
+      });
+      if (prep.usage) return res.json({ output: [{ type: "reply", text: prep.usage }], vars: {}, trace: [] });
+      vars = prep.vars;
+    }
     const trace = [];
     try {
       await runFlow(JSON.parse(data.steps), vars, {
-        reply: (text) => output.push({ type: "reply", text }),
-        image: (url, caption) => output.push({ type: "image", url, caption }),
+        reply: (text, to) => output.push({ type: "reply", text, to: to && toJid(to) }),
+        image: (url, caption, to) => output.push({ type: "image", url, caption, to: to && toJid(to) }),
         react: (emoji) => output.push({ type: "react", emoji }),
+        respond: (status, body) => output.push({ type: "respond", status, body }),
+        log: (lines) => output.push({ type: "log", lines }),
       }, trace);
       res.json({ output, vars, trace });
     } catch (e) {
