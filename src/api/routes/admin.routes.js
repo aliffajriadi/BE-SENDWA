@@ -19,6 +19,7 @@ import {
   prepareVars,
   customCommandFields,
   runFlow,
+  toGraph,
 } from "../../features/custom/custom-command.js";
 
 const toInt = (v, fallback = 0) => {
@@ -251,7 +252,7 @@ export const adminRoutes = ({ getStatus, getSock }) => {
   const saveCustom = async (res, write) => {
     try {
       const cmd = await write();
-      res.json({ ...cmd, steps: JSON.parse(cmd.steps) });
+      res.json({ ...cmd, steps: toGraph(JSON.parse(cmd.steps)) });
     } catch (error) {
       if (error.code === "P2002") return res.status(409).json({ message: "Trigger sudah dipakai command lain" });
       throw error;
@@ -260,7 +261,7 @@ export const adminRoutes = ({ getStatus, getSock }) => {
 
   router.get("/custom-commands", async (req, res) => {
     const list = await prisma.customCommand.findMany({ orderBy: { trigger: "asc" } });
-    res.json(list.map((c) => ({ ...c, steps: JSON.parse(c.steps) })));
+    res.json(list.map((c) => ({ ...c, steps: toGraph(JSON.parse(c.steps)) })));
   });
 
   router.post("/custom-commands", async (req, res) => {
@@ -290,16 +291,17 @@ export const adminRoutes = ({ getStatus, getSock }) => {
       sender: "628000000000@s.whatsapp.net",
       nama: "Tester",
     });
-    if (usage) return res.json({ output: [{ type: "reply", text: usage }], vars: {} });
+    if (usage) return res.json({ output: [{ type: "reply", text: usage }], vars: {}, trace: [] });
+    const trace = [];
     try {
       await runFlow(JSON.parse(data.steps), vars, {
         reply: (text) => output.push({ type: "reply", text }),
         image: (url, caption) => output.push({ type: "image", url, caption }),
         react: (emoji) => output.push({ type: "react", emoji }),
-      });
-      res.json({ output, vars });
+      }, trace);
+      res.json({ output, vars, trace });
     } catch (e) {
-      res.json({ output, vars, error: e.message });
+      res.json({ output, vars, trace, error: e.message });
     }
   });
 

@@ -9,29 +9,33 @@ import prisma from "../../config/db.js";
  * Parameter: format "deletetask {id} {alasan}" → user kirim "!custom deletetask 12 salah input"
  * → {{id}} = "12", {{alasan}} = "salah input" (parameter terakhir mengambil sisa teks).
  *
- * Flow = array langkah yang dijalankan berurutan. Semua teks bisa memakai
- * variabel {{nama}}; tambahkan |url untuk di-encode ke URL ({{args|url}}).
+ * Flow = graph { nodes, edges } dari editor drag & drop. Jalan mulai dari node "trigger"
+ * mengikuti garis. Semua teks bisa memakai {{nama}}; tambahkan |url untuk encode URL.
  *
- *   { type: "reply", text }                                   balas teks
- *   { type: "image", url, caption }                           kirim gambar dari URL
- *   { type: "react", emoji }                                  reaksi emoji
- *   { type: "http",  method, url, headers, body, save_as }    hit API → {{save_as.status}}, {{save_as.data.x}}
- *   { type: "stop" }                                          hentikan flow
+ *   trigger                                         titik mulai (1 per flow)
+ *   reply  { text }                                 balas teks
+ *   image  { url, caption }                         kirim gambar dari URL
+ *   react  { emoji }                                reaksi emoji
+ *   http   { method, url, headers, body, save_as }  hit API → {{save_as.status}}, {{save_as.data.x}}
+ *   if     { cond }                                 cabang: port "true" / "false"
+ *   set    { name, value }                          simpan variabel
+ *   stop                                            hentikan flow
  *
- * Setiap langkah boleh punya `if`: langkah dilewati kalau hasil render-nya kosong,
- * "false", "0", "null" atau "undefined". Awali dengan "!" untuk membalik.
+ * Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
+ * Flow lama (array langkah berurutan) otomatis diubah jadi graph lewat toGraph().
  */
 
-export const STEP_TYPES = ["reply", "image", "react", "http", "stop"];
+export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "if", "set", "stop"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
-const MAX_STEPS = 20;
+const MAX_NODES = 50;
+const MAX_RUN = 100; // batas eksekusi node per pesan, supaya flow yang berputar tidak jalan terus
 
 export const PREFIX = "!custom";
 
 /** Ambil custom command aktif berdasarkan trigger (null kalau tidak ada). */
 export const findCustomCommand = async (trigger) => {
   const cmd = await prisma.customCommand.findUnique({ where: { trigger } });
-  return cmd?.active ? { ...cmd, steps: JSON.parse(cmd.steps) } : null;
+  return cmd?.active ? { ...cmd, steps: toGraph(JSON.parse(cmd.steps)) } : null;
 };
 
 export const listCustomTriggers = async () =>
@@ -51,12 +55,50 @@ export const render = (tpl, vars) =>
     return url ? encodeURIComponent(s) : s;
   });
 
-const isTruthy = (cond, vars) => {
-  const raw = String(cond).trim();
+// Kondisi: "{{res.ok}}", "!{{res.ok}}", atau perbandingan "{{res.status}} == 200" (==, !=, >, <, >=, <=, contains)
+export const evalCond = (cond, vars) => {
+  const raw = String(cond ?? "").trim();
+  const cmp = raw.match(/^(.*?)\s+(==|!=|>=|<=|>|<|contains)\s+(.*)$/);
+  if (cmp) {
+    const [a, b] = [render(cmp[1], vars).trim(), render(cmp[3], vars).trim()];
+    const [x, y] = [Number(a), Number(b)];
+    const numeric = a !== "" && b !== "" && !Number.isNaN(x) && !Number.isNaN(y);
+    switch (cmp[2]) {
+      case "==": return a === b;
+      case "!=": return a !== b;
+      case "contains": return a.toLowerCase().includes(b.toLowerCase());
+      case ">": return numeric && x > y;
+      case "<": return numeric && x < y;
+      case ">=": return numeric && x >= y;
+      case "<=": return numeric && x <= y;
+    }
+  }
   const negate = raw.startsWith("!");
   const v = render(negate ? raw.slice(1) : raw, vars).trim();
-  const ok = !["", "false", "0", "null", "undefined"].includes(v);
+  const ok = !["", "false", "0", "null", "undefined", "[]", "{}"].includes(v);
   return negate ? !ok : ok;
+};
+
+/** Flow lama (array langkah, tiap langkah boleh punya `if`) → graph. Graph dikembalikan apa adanya. */
+export const toGraph = (steps) => {
+  if (!Array.isArray(steps)) return steps;
+  const nodes = [{ id: "trigger", type: "trigger", x: 40, y: 160 }];
+  const edges = [];
+  let tails = [["trigger", "out"]];
+  let x = 40;
+  steps.forEach(({ if: cond, ...step }, i) => {
+    const id = `n${i}`;
+    let entry = id;
+    if (cond?.trim()) {
+      entry = `if${i}`;
+      nodes.push({ id: entry, type: "if", cond, x: (x += 250), y: 160 });
+    }
+    tails.forEach(([from, port]) => edges.push({ from, to: entry, port }));
+    nodes.push({ ...step, id, x: (x += 250), y: cond?.trim() ? 60 : 160 });
+    if (entry !== id) edges.push({ from: entry, to: id, port: "true" });
+    tails = [[id, "out"], ...(entry !== id ? [[entry, "false"]] : [])];
+  });
+  return { nodes, edges };
 };
 
 /* ── Eksekusi ───────────────────────────────────────────────────── */
@@ -84,30 +126,47 @@ const httpStep = async (step, vars) => {
 };
 
 /**
- * Jalankan flow.
- * @param {object[]} steps
+ * Jalankan flow (graph). Cabang yang punya beberapa garis keluar dijalankan berurutan.
+ * @param {{nodes: object[], edges: object[]}|object[]} graph
  * @param {object} vars  variabel awal (args, nomor, nama, ...)
  * @param {{ reply, image, react }} io  cara mengirim output (bot WA atau collector untuk test)
+ * @param {string[]} [trace]  diisi id node yang dijalankan (untuk highlight di editor)
  */
-export const runFlow = async (steps, vars, io) => {
-  for (const step of steps) {
-    if (step.if?.trim() && !isTruthy(step.if, vars)) continue;
-    switch (step.type) {
+export const runFlow = async (graph, vars, io, trace = []) => {
+  const { nodes, edges } = toGraph(graph);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const next = (id, port) => edges.filter((e) => e.from === id && (e.port || "out") === port).map((e) => e.to);
+  const start = nodes.find((n) => n.type === "trigger");
+  const stack = start ? next(start.id, "out").reverse() : [];
+  while (stack.length) {
+    if (trace.length >= MAX_RUN) throw new Error(`Flow berhenti: lebih dari ${MAX_RUN} node dijalankan (ada loop?)`);
+    const n = byId.get(stack.pop());
+    if (!n) continue;
+    trace.push(n.id);
+    let port = "out";
+    switch (n.type) {
       case "reply":
-        await io.reply(render(step.text, vars));
+        await io.reply(render(n.text, vars));
         break;
       case "image":
-        await io.image(render(step.url, vars), render(step.caption, vars));
+        await io.image(render(n.url, vars), render(n.caption, vars));
         break;
       case "react":
-        await io.react(render(step.emoji, vars));
+        await io.react(render(n.emoji, vars));
         break;
       case "http":
-        vars[step.save_as || "res"] = await httpStep(step, vars);
+        vars[n.save_as || "res"] = await httpStep(n, vars);
+        break;
+      case "set":
+        vars[n.name] = render(n.value, vars);
+        break;
+      case "if":
+        port = evalCond(n.cond, vars) ? "true" : "false";
         break;
       case "stop":
         return vars;
     }
+    stack.push(...next(n.id, port).reverse());
   }
   return vars;
 };
@@ -154,11 +213,13 @@ const isJson = (s) => {
   }
 };
 
-const validateStep = (s, i) => {
-  const n = `Langkah ${i + 1}`;
+const validateNode = (s) => {
+  const n = `Node "${s?.type ?? "?"}"`;
   if (!STEP_TYPES.includes(s?.type)) return `${n}: tipe tidak dikenal`;
   if (s.type === "reply" && !String(s.text ?? "").trim()) return `${n}: teks wajib diisi`;
   if (s.type === "react" && !String(s.emoji ?? "").trim()) return `${n}: emoji wajib diisi`;
+  if (s.type === "if" && !String(s.cond ?? "").trim()) return `${n}: kondisi wajib diisi`;
+  if (s.type === "set" && !/^\w+$/.test(s.name ?? "")) return `${n}: nama variabel hanya huruf/angka/_`;
   if (s.type === "image" && !/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL gambar harus http/https`;
   if (s.type === "http") {
     if (!/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL harus http/https`;
@@ -171,7 +232,39 @@ const validateStep = (s, i) => {
 };
 
 const RESERVED = ["args", "argv", "nomor", "sender", "nama", "trigger"];
-const STEP_FIELDS = ["type", "if", "text", "url", "caption", "emoji", "method", "headers", "body", "save_as"];
+const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value"];
+const PORTS = ["out", "true", "false"];
+
+/** Validasi & bersihkan graph dari editor. Mengembalikan { error } atau { graph }. */
+const cleanGraph = (input) => {
+  const { nodes, edges = [] } = toGraph(input ?? []);
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) return { error: "Format flow tidak valid" };
+  if (nodes.length > MAX_NODES) return { error: `Flow maksimal ${MAX_NODES} node` };
+  if (nodes.filter((n) => n?.type === "trigger").length !== 1) return { error: "Flow harus punya tepat 1 node trigger" };
+  if (nodes.length < 2) return { error: "Flow minimal 1 node selain trigger" };
+  const ids = new Set();
+  for (const s of nodes) {
+    const err = validateNode(s);
+    if (err) return { error: err };
+    if (!/^\w{1,32}$/.test(String(s.id)) || ids.has(String(s.id))) return { error: "ID node tidak valid" };
+    ids.add(String(s.id));
+  }
+  for (const e of edges) {
+    if (!ids.has(String(e?.from)) || !ids.has(String(e?.to)) || !PORTS.includes(e.port || "out")) return { error: "Garis flow tidak valid" };
+  }
+  return {
+    graph: {
+      nodes: nodes.map((s) => ({
+        id: String(s.id),
+        type: s.type,
+        x: Math.round(Number(s.x) || 0),
+        y: Math.round(Number(s.y) || 0),
+        ...Object.fromEntries(NODE_FIELDS.filter((k) => s[k] !== undefined && s[k] !== "").map((k) => [k, String(s[k])])),
+      })),
+      edges: edges.map((e) => ({ from: String(e.from), to: String(e.to), port: e.port || "out" })),
+    },
+  };
+};
 
 export const customCommandFields = (body) => {
   // Format: "deletetask {id} {alasan}" (awalan !custom boleh ikut diketik)
@@ -187,19 +280,10 @@ export const customCommandFields = (body) => {
     if (RESERVED.includes(name) || params.includes(name)) return { error: `Nama parameter {${name}} sudah dipakai` };
     params.push(name);
   }
-  const steps = body.steps;
-  if (!Array.isArray(steps) || !steps.length) return { error: "Flow minimal 1 langkah" };
-  if (steps.length > MAX_STEPS) return { error: `Flow maksimal ${MAX_STEPS} langkah` };
-  for (const [i, s] of steps.entries()) {
-    const err = validateStep(s, i);
-    if (err) return { error: err };
-  }
+  const { graph, error } = cleanGraph(body.steps);
+  if (error) return { error };
   const cost = Number.parseInt(body.cost, 10) || 0;
   if (cost < 0) return { error: "Biaya token tidak boleh minus" };
-  // Simpan hanya field yang dikenal
-  const clean = steps.map((s) =>
-    Object.fromEntries(STEP_FIELDS.filter((k) => s[k] !== undefined && s[k] !== "").map((k) => [k, String(s[k])])),
-  );
   return {
     data: {
       trigger: trigger.toLowerCase(),
@@ -209,7 +293,7 @@ export const customCommandFields = (body) => {
       cost,
       owner_only: Boolean(body.owner_only),
       active: body.active === undefined ? true : Boolean(body.active),
-      steps: JSON.stringify(clean),
+      steps: JSON.stringify(graph),
     },
   };
 };

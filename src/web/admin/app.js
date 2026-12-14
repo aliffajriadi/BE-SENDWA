@@ -159,7 +159,9 @@ syncThemeIcon();
 function setView(view) {
   if (!VIEWS[view]) view = "overview";
   if (view === "ccedit" && !ccOpen) view = "custom"; // editor butuh command yang dipilih
+  if (state.view === "ccedit" && view !== "ccedit" && dirty && !confirm("Perubahan flow belum disimpan. Tetap keluar?")) return;
   if (view !== "ccedit") ccOpen = false;
+  document.body.classList.toggle("is-editor", view === "ccedit");
   state.view = view;
   $$(".view").forEach((v) => (v.hidden = v.dataset.view !== view));
   $$(".nav-item").forEach((n) => n.classList.toggle("active", n.dataset.view === (VIEWS[view].nav || view)));
@@ -833,7 +835,8 @@ $("#verForm").addEventListener("submit", async (e) => {
 });
 
 /* ═══════════════ Custom command ═══════════════ */
-const STEP_TYPES = {
+const NODE_TYPES = {
+  trigger: { icon: "⚡", label: "Trigger", fields: [] },
   reply: { icon: "💬", label: "Balas teks", fields: [["text", "Pesan", "textarea", "Task {{id}} berhasil dihapus ✅"]] },
   http: {
     icon: "🌐",
@@ -841,99 +844,312 @@ const STEP_TYPES = {
     fields: [
       ["method", "Method", ["GET", "POST", "PUT", "PATCH", "DELETE"]],
       ["url", "URL", "input", "https://api.example.com/tasks/{{id|url}}"],
-      ["save_as", "Simpan hasil ke", "input", "res"],
-      ["headers", "Headers (JSON)", "textarea", '{"Authorization": "Bearer xxx"}', true],
-      ["body", "Body (JSON atau teks)", "textarea", '{"alasan": "{{alasan}}"}', true],
+      ["save_as", "Simpan hasil ke variabel", "input", "res"],
+      ["headers", "Headers (JSON)", "textarea", '{"Authorization": "Bearer xxx"}'],
+      ["body", "Body (JSON atau teks)", "textarea", '{"alasan": "{{alasan}}"}'],
     ],
   },
+  if: {
+    icon: "🔀",
+    label: "Kondisi IF",
+    fields: [["cond", "Kondisi", "input", "{{res.status}} == 200"]],
+    hint: "Contoh: <code>{{res.ok}}</code> · <code>!{{res.ok}}</code> · <code>{{res.status}} == 200</code> · <code>{{n}} > 5</code> · <code>{{args}} contains halo</code>. Titik atas = <b>ya</b>, bawah = <b>tidak</b>.",
+  },
+  set: { icon: "📝", label: "Set variabel", fields: [["name", "Nama variabel", "input", "total"], ["value", "Nilai", "textarea", "{{res.data.count}}"]] },
   image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""]] },
   react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]] },
-  stop: { icon: "⛔", label: "Berhenti", fields: [] },
+  stop: { icon: "⛔", label: "Berhenti", fields: [], hint: "Flow langsung selesai di sini." },
 };
+const outPorts = (type) => (type === "if" ? 2 : type === "stop" ? 0 : 1);
 const BASE_VARS = [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]];
+const NEW_FLOW = {
+  nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Halo {{nama}} 👋" }],
+  edges: [{ from: "t", to: "r", port: "out" }],
+};
 
 let editingCc = null;
 let ccOpen = false;
-let draftSteps = [];
+let df = null; // editor Drawflow, dibuat sekali saat editor pertama dibuka
+let curNode = null; // id Drawflow node yang dipilih (termasuk trigger)
 let lastField = null; // kolom terakhir yang fokus, untuk sisip variabel
 
 const signature = (c) => [c.trigger, ...(c.params ? c.params.split(" ").map((p) => `{${p}}`) : [])].join(" ");
 const draftParams = () => [...$("#ccTrigger").value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+const triggerWord = () => $("#ccTrigger").value.trim().split(/\s+/)[0] || "…";
 
 /* ── Daftar ── */
 function renderCustom() {
   const q = $("#ccSearch").value.trim().toLowerCase();
   const list = state.custom.filter((c) => !q || c.trigger.includes(q) || (c.description || "").toLowerCase().includes(q));
   $("#ccGrid").innerHTML = list
-    .map(
-      (c) => `<button class="panel cc-card ${c.active ? "" : "inactive"}" data-edit-cc="${esc(c.id)}">
+    .map((c) => {
+      const nodes = c.steps.nodes.filter((n) => n.type !== "trigger");
+      const chips = nodes.slice(0, 6).map((n) => `<span class="flow-chip t-${esc(n.type)}">${NODE_TYPES[n.type]?.icon ?? ""} ${esc(NODE_TYPES[n.type]?.label ?? n.type)}</span>`);
+      if (nodes.length > 6) chips.push(`<span class="flow-chip">+${nodes.length - 6}</span>`);
+      return `<button class="panel cc-card ${c.active ? "" : "inactive"}" data-edit-cc="${esc(c.id)}">
         <div class="cc-card-head">
           <code class="cc-sig">!custom ${esc(signature(c))}</code>
           <span class="cc-badges">${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
           ${c.owner_only ? '<span class="badge badge-amber">Owner</span>' : ""}</span>
         </div>
         <p class="cc-desc ${c.description ? "" : "muted"}">${esc(c.description || "Tanpa deskripsi")}</p>
-        <div class="cc-flow">${c.steps.map((s) => `<span class="flow-chip t-${esc(s.type)}">${STEP_TYPES[s.type]?.icon ?? ""} ${esc(STEP_TYPES[s.type]?.label ?? s.type)}</span>`).join('<span class="flow-arrow">→</span>')}</div>
+        <div class="cc-flow">${chips.join("")}</div>
         <div class="cc-card-foot muted"><span>${c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
-      </button>`,
-    )
+      </button>`;
+    })
     .join("");
   $("#ccEmpty").hidden = state.custom.length > 0;
 }
 
-/* ── Editor ── */
+/* ── Canvas (Drawflow) ── */
+const REQUIRED = { reply: ["text", "Pesan"], http: ["url", "URL"], if: ["cond", "Kondisi"], set: ["name", "Nama variabel"], image: ["url", "URL gambar"], react: ["emoji", "Emoji"] };
+const incomplete = (type, d) => REQUIRED[type] && !String(d[REQUIRED[type][0]] ?? "").trim();
+
+const nodeSummary = (type, d) =>
+  ({
+    trigger: `!custom ${triggerWord()}`,
+    http: `${d.method || "GET"} ${d.url || "…"}`,
+    if: d.cond,
+    set: d.name && `${d.name} = ${d.value ?? ""}`,
+    reply: d.text,
+    image: d.url,
+    react: d.emoji,
+    stop: "Flow selesai",
+  })[type] || "Belum diatur";
+
+const nodeInner = (type, d) =>
+  `<span class="fx-ico">${NODE_TYPES[type].icon}</span><div class="fx-txt"><b>${NODE_TYPES[type].label}${incomplete(type, d) ? ' <span title="Belum lengkap">⚠️</span>' : ""}</b><small class="fx-sum">${esc(nodeSummary(type, d))}</small></div>`;
+
+let dirty = false;
+let loading = false; // event Drawflow saat memuat graph tidak dihitung sebagai perubahan
+let lastVars = null; // variabel dari tes terakhir, ditampilkan di panel node
+let pickFrom = null; // { node, port } asal tombol + yang diklik
+
+const markDirty = () => {
+  if (loading || !ccOpen) return;
+  dirty = true;
+  $("#ccDirty").hidden = false;
+};
+const setClean = () => {
+  dirty = false;
+  $("#ccDirty").hidden = true;
+};
+const liveNodes = () => Object.values(df.drawflow.drawflow.Home.data);
+const applyTransform = () => {
+  df.precanvas.style.transform = `translate(${df.canvas_x}px, ${df.canvas_y}px) scale(${df.zoom})`;
+  $("#ccZoomLabel").textContent = `${Math.round(df.zoom * 100)}%`;
+};
+
+function initCanvas() {
+  df = new Drawflow($("#ccCanvas"));
+  df.reroute = false;
+  df.zoom_min = 0.3;
+  df.start();
+  const remove = df.removeNodeId.bind(df);
+  df.removeNodeId = (id) => (df.getNodeFromId(id.slice(5)).name === "trigger" ? toast("Trigger tidak bisa dihapus", "error") : remove(id));
+  df.on("nodeSelected", (id) => openDrawer(String(id)));
+  df.on("nodeUnselected", closeDrawer);
+  df.on("nodeRemoved", () => (closeDrawer(), renderVars(), markDirty()));
+  ["nodeCreated", "nodeMoved", "connectionCreated", "connectionRemoved"].forEach((ev) => df.on(ev, markDirty));
+  df.on("zoom", (z) => ($("#ccZoomLabel").textContent = `${Math.round(z * 100)}%`));
+  // Tombol + ada di dalam titik output: tahan mousedown supaya Drawflow tidak mulai menarik garis
+  const canvas = $("#ccCanvas");
+  for (const ev of ["mousedown", "touchstart"]) {
+    canvas.addEventListener(ev, (e) => e.target.closest(".fx-plus") && e.stopPropagation(), { capture: true });
+  }
+  canvas.addEventListener("click", (e) => {
+    const b = e.target.closest(".fx-plus");
+    if (b) openPicker(b);
+  });
+}
+
+function addNode(type, x, y, data = {}) {
+  const id = String(df.addNode(type, type === "trigger" ? 0 : 1, outPorts(type), x, y, `t-${type}`, data, `<div class="fx-node">${nodeInner(type, data)}</div>`));
+  $$(`#node-${id} .output`).forEach((o) =>
+    o.insertAdjacentHTML("beforeend", `<button type="button" class="fx-plus" data-node="${id}" data-port="${o.classList[1]}" aria-label="Tambah node berikutnya">+</button>`),
+  );
+  return id;
+}
+const refreshNode = (id) => {
+  const n = df.drawflow.drawflow.Home.data[id];
+  $(`#node-${id} .fx-node`).innerHTML = nodeInner(n.name, n.data);
+};
+
+function loadGraph(g) {
+  loading = true;
+  df.clear();
+  const ids = {};
+  for (const { id, type, x, y, ...data } of g.nodes) if (NODE_TYPES[type]) ids[id] = addNode(type, x, y, data);
+  for (const e of g.edges) {
+    if (ids[e.from] && ids[e.to]) df.addConnection(ids[e.from], ids[e.to], e.port === "false" ? "output_2" : "output_1", "input_1");
+  }
+  loading = false;
+}
+
+function exportGraph() {
+  const nodes = [];
+  const edges = [];
+  for (const n of Object.values(df.export().drawflow.Home.data)) {
+    nodes.push({ ...n.data, id: `n${n.id}`, type: n.name, x: n.pos_x, y: n.pos_y });
+    for (const [out, { connections }] of Object.entries(n.outputs)) {
+      const port = n.name === "if" ? (out === "output_1" ? "true" : "false") : "out";
+      for (const c of connections) edges.push({ from: `n${n.id}`, to: `n${c.node}`, port });
+    }
+  }
+  return { nodes, edges };
+}
+
+// Area canvas yang tidak tertutup palette / panel samping / panel tes
+function freeArea() {
+  const W = df.precanvas.clientWidth;
+  const H = df.precanvas.clientHeight;
+  const left = $("#ccAdd").offsetWidth + 32;
+  const right = W - ($("#ccDrawer").hidden ? 0 : $("#ccDrawer").offsetWidth) - 24;
+  const bottom = H - ($("#ccTest").hidden ? 0 : $("#ccTest").offsetHeight) - 24;
+  return { W, H, left: Math.min(left, right / 2), right, top: 24, bottom };
+}
+
+function fitView() {
+  const nodes = liveNodes();
+  if (!nodes.length) return;
+  let [x1, y1, x2, y2] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const n of nodes) {
+    const el = $(`#node-${n.id}`);
+    [x1, y1] = [Math.min(x1, n.pos_x), Math.min(y1, n.pos_y)];
+    [x2, y2] = [Math.max(x2, n.pos_x + el.offsetWidth + 30), Math.max(y2, n.pos_y + el.offsetHeight)];
+  }
+  const a = freeArea();
+  const z = Math.max(df.zoom_min, Math.min(1, (a.right - a.left - 40) / (x2 - x1), (a.bottom - a.top - 40) / (y2 - y1)));
+  // transform-origin precanvas = tengah, jadi titik p tampil di W/2 + (p - W/2)·z + translate
+  df.zoom = df.zoom_last_value = z;
+  df.canvas_x = (a.left + a.right) / 2 - a.W / 2 - ((x1 + x2) / 2 - a.W / 2) * z;
+  df.canvas_y = (a.top + a.bottom) / 2 - a.H / 2 - ((y1 + y2) / 2 - a.H / 2) * z;
+  applyTransform();
+}
+
+// Geser canvas seperlunya supaya node terlihat (tidak tertutup panel)
+function reveal(id) {
+  const n = $(`#node-${id}`).getBoundingClientRect();
+  const c = $("#ccCanvas").getBoundingClientRect();
+  const a = freeArea();
+  const dx = Math.min(0, c.left + a.right - n.right) || Math.max(0, c.left + a.left - n.left);
+  const dy = Math.min(0, c.top + a.bottom - n.bottom) || Math.max(0, c.top + a.top - n.top);
+  if (!dx && !dy) return;
+  df.canvas_x += dx;
+  df.canvas_y += dy;
+  applyTransform();
+}
+
+const selectOnCanvas = (id) => {
+  const el = $(`#node-${id}`);
+  el.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  reveal(id);
+};
+const unselect = () => {
+  df.node_selected?.classList.remove("selected");
+  df.node_selected = null;
+  closeDrawer();
+};
+
+const newData = (type) => (type === "http" ? { method: "GET", save_as: "res" } : {});
+
+// Node baru di kanan node asal, langsung tersambung dari port tsb
+function addAfter(fromId, port, type) {
+  const from = df.getNodeFromId(fromId);
+  const taken = from.outputs[port]?.connections.length ?? 0;
+  const id = addNode(type, from.pos_x + 260, from.pos_y + (port === "output_2" ? 110 : 0) + taken * 110, newData(type));
+  df.addConnection(fromId, id, port, "input_1");
+  selectOnCanvas(id);
+  renderVars();
+}
+
+const hidePops = () => {
+  $("#ccPicker").hidden = true;
+  $("#ccMenu").hidden = true;
+};
+
+function openPicker(btn) {
+  pickFrom = { node: btn.dataset.node, port: btn.dataset.port };
+  const pk = $("#ccPicker");
+  const label = df.getNodeFromId(pickFrom.node).name === "if" ? (pickFrom.port === "output_1" ? "Kalau YA" : "Kalau TIDAK") : "Lanjut ke";
+  pk.innerHTML =
+    `<span class="fx-label">${label}</span>` +
+    Object.entries(NODE_TYPES)
+      .filter(([t]) => t !== "trigger")
+      .map(([t, d]) => `<button type="button" data-pick="${t}" class="t-${t}"><span class="fx-pal-ico">${d.icon}</span>${d.label}</button>`)
+      .join("");
+  pk.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const body = $("#ccBody").getBoundingClientRect();
+  pk.style.left = `${Math.max(8, Math.min(r.right - body.left + 8, body.width - pk.offsetWidth - 8))}px`;
+  pk.style.top = `${Math.max(8, Math.min(r.top - body.top - 20, body.height - pk.offsetHeight - 8))}px`;
+}
+
+function openDrawer(id) {
+  hidePops();
+  curNode = id;
+  const n = df.getNodeFromId(id);
+  const def = NODE_TYPES[n.name];
+  const isTrig = n.name === "trigger";
+  $("#ccDrawerTitle").innerHTML = `<span class="fx-ico t-${n.name}">${def.icon}</span>${isTrig ? "Pengaturan command" : def.label}`;
+  $("#ccTrigPanel").hidden = !isTrig;
+  $("#ccNodeFields").hidden = isTrig;
+  $("#ccNodeDel").hidden = isTrig;
+  if (!isTrig) {
+    $("#ccNodeFields").innerHTML =
+      def.fields
+        .map(([key, label, kind, ph]) => {
+          const v = esc(n.data[key] ?? "");
+          const input = Array.isArray(kind)
+            ? `<select class="select select-field" data-f="${key}">${kind.map((o) => `<option ${o === (n.data[key] || kind[0]) ? "selected" : ""}>${o}</option>`).join("")}</select>`
+            : kind === "textarea"
+              ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body"].includes(key) ? "mono" : ""}">${v}</textarea>`
+              : `<input data-f="${key}" value="${v}" placeholder="${esc(ph)}" class="${["url", "cond"].includes(key) ? "mono" : ""}" />`;
+          return `<label class="field"><span>${label}${REQUIRED[n.name]?.[0] === key ? ' <small class="muted">wajib</small>' : ""}</span>${input}</label>`;
+        })
+        .join("") + (def.hint ? `<p class="muted cc-hint">${def.hint}</p>` : "");
+  }
+  const key = n.name === "http" ? n.data.save_as || "res" : n.name === "set" ? n.data.name : null;
+  const out = key ? lastVars?.[key] : undefined;
+  $("#ccNodeOutBox").hidden = out === undefined;
+  if (out !== undefined) $("#ccNodeOut").textContent = JSON.stringify(out, null, 2).slice(0, 5000);
+  $("#ccDrawer").hidden = false;
+  $("#ccBody").classList.add("has-drawer");
+}
+
+function closeDrawer() {
+  curNode = null;
+  $("#ccDrawer").hidden = true;
+  $("#ccBody").classList.remove("has-drawer");
+}
+
+// Selain trigger dan parameter: variabel dari node Hit API & Set variabel ikut jadi chip
+function renderVars() {
+  const params = draftParams();
+  const made = df
+    ? liveNodes().flatMap((n) => (n.name === "http" ? [[`${n.data.save_as || "res"}.data`, "hasil API"]] : n.name === "set" && n.data.name ? [[n.data.name, "variabel"]] : []))
+    : [];
+  $("#ccVars").innerHTML = [...params.map((p) => [p, "parameter"]), ...BASE_VARS, ...made]
+    .map(([v, hint]) => `<button type="button" class="var-chip ${hint === "parameter" ? "is-param" : ""}" data-var="${esc(v)}" title="${esc(hint)}">{{${esc(v)}}}</button>`)
+    .join("");
+}
+
 function renderParams() {
   const params = draftParams();
   $("#ccParams").innerHTML = params.length
-    ? `<span class="muted">Contoh pesan user:</span> <code>!custom ${esc($("#ccTrigger").value.trim().split(/\s+/)[0] || "…")} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
+    ? `<span class="muted">Contoh pesan user:</span> <code>!custom ${esc(triggerWord())} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
        <span class="muted">· parameter terakhir mengambil sisa teks</span>`
-    : `<span class="muted">Tanpa parameter. Tambahkan misalnya <code>{id}</code> setelah nama command.</span>`;
-  $("#ccVars").innerHTML = [...params.map((p) => [p, "parameter"]), ...BASE_VARS]
-    .map(([v, hint]) => `<button type="button" class="var-chip ${hint === "parameter" ? "is-param" : ""}" data-var="${esc(v)}" title="${esc(hint)}">{{${esc(v)}}}</button>`)
-    .join("");
-  $("#ccTestPrefix").textContent = `!custom ${$("#ccTrigger").value.trim().split(/\s+/)[0] || "…"}`;
+    : `<span class="muted">Tanpa parameter. Tambahkan misalnya <code>{id}</code> setelah nama command di bar atas.</span>`;
+  $("#ccTestPrefix").textContent = `!custom ${triggerWord()}`;
+  $$("#ccCanvas .t-trigger .fx-sum").forEach((el) => (el.textContent = `!custom ${triggerWord()}`));
+  renderVars();
 }
 
-function renderSteps() {
-  $("#ccSteps").innerHTML = draftSteps.length
-    ? draftSteps
-        .map((s, i) => {
-          const def = STEP_TYPES[s.type];
-          const fields = def.fields
-            .map(([key, label, kind, ph, wide]) => {
-              const v = esc(s[key] ?? "");
-              const input = Array.isArray(kind)
-                ? `<select class="select select-field" data-f="${key}">${kind.map((o) => `<option ${o === (s[key] || kind[0]) ? "selected" : ""}>${o}</option>`).join("")}</select>`
-                : kind === "textarea"
-                  ? `<textarea rows="${wide ? 3 : 2}" data-f="${key}" placeholder="${esc(ph)}" class="${wide ? "mono" : ""}">${v}</textarea>`
-                  : `<input data-f="${key}" value="${v}" placeholder="${esc(ph)}" class="${key === "url" ? "mono" : ""}" />`;
-              return `<label class="field f-${key}"><span>${label}</span>${input}</label>`;
-            })
-            .join("");
-          return `<li class="step t-${s.type}" data-i="${i}">
-            <div class="step-head">
-              <span class="step-icon">${def.icon}</span>
-              <div class="grow"><b>${def.label}</b><span class="muted step-no">Langkah ${i + 1}</span></div>
-              <div class="cell-actions">
-                <button type="button" class="icon-btn" data-move="-1" ${i === 0 ? "disabled" : ""} title="Naik" aria-label="Pindah ke atas">↑</button>
-                <button type="button" class="icon-btn" data-move="1" ${i === draftSteps.length - 1 ? "disabled" : ""} title="Turun" aria-label="Pindah ke bawah">↓</button>
-                <button type="button" class="icon-btn danger" data-remove title="Hapus langkah" aria-label="Hapus langkah"><svg><use href="#i-trash"/></svg></button>
-              </div>
-            </div>
-            ${fields ? `<div class="step-body t-${s.type}">${fields}</div>` : ""}
-            <details class="step-cond" ${s.if ? "open" : ""}>
-              <summary>Kondisi${s.if ? `: <code>${esc(s.if)}</code>` : " (opsional)"}</summary>
-              <input data-f="if" class="mono" value="${esc(s.if ?? "")}" placeholder="{{res.ok}} = jalan kalau API sukses · !{{res.ok}} = kalau gagal" />
-            </details>
-          </li>`;
-        })
-        .join("")
-    : `<li class="steps-empty muted">Belum ada langkah. Pilih di bawah untuk mulai.</li>`;
-}
+const CHAT_EMPTY = `<p class="chat-empty">Ketik argumen lalu tekan Kirim. Node yang dijalankan menyala di canvas.</p>`;
 
 function openCcEditor(c) {
   editingCc = c ?? null;
-  ccOpen = true;
   $("#ccTrigger").value = c ? signature(c) : "";
   $("#ccDesc").value = c?.description ?? "";
   $("#ccUsage").value = c?.usage ?? "";
@@ -941,16 +1157,22 @@ function openCcEditor(c) {
   $("#ccActive").checked = c?.active ?? true;
   $("#ccOwner").checked = c?.owner_only ?? false;
   $("#ccDelete").hidden = !c;
-  draftSteps = c ? structuredClone(c.steps) : [{ type: "reply", text: "" }];
   lastField = null;
+  lastVars = null;
   $("#ccTestArgs").value = "";
-  $("#ccChat").innerHTML = `<p class="chat-empty">Ketik argumen lalu tekan Kirim untuk melihat balasan bot. API sungguhan akan dipanggil.</p>`;
-  $("#ccTestVarsBox").hidden = true;
-  renderParams();
-  renderSteps();
+  $("#ccChat").innerHTML = CHAT_EMPTY;
+  $("#ccTest").hidden = true;
+  hidePops();
+  ccOpen = true;
   VIEWS.ccedit.title = c ? `!custom ${c.trigger}` : "Command baru";
   setView("ccedit");
-  window.scrollTo(0, 0);
+  if (!df) initCanvas();
+  $("#ccAdd").classList.toggle("collapsed", matchMedia("(max-width: 860px)").matches);
+  loadGraph(c ? c.steps : NEW_FLOW);
+  closeDrawer();
+  renderParams();
+  setClean();
+  requestAnimationFrame(fitView);
   if (!c) $("#ccTrigger").focus();
 }
 
@@ -961,8 +1183,25 @@ const ccBody = () => ({
   cost: Number($("#ccCost").value) || 0,
   active: $("#ccActive").checked,
   owner_only: $("#ccOwner").checked,
-  steps: draftSteps,
+  steps: exportGraph(),
 });
+
+// Cek kolom wajib sebelum kirim ke server: node yang kurang langsung dibuka
+function checkGraph() {
+  if (!$("#ccTrigger").value.trim()) {
+    $("#ccTrigger").focus();
+    toast("Nama command wajib diisi", "error");
+    return false;
+  }
+  const bad = liveNodes().find((n) => incomplete(n.name, n.data));
+  if (!bad) return true;
+  markTrace();
+  selectOnCanvas(bad.id);
+  $(`#node-${bad.id}`).classList.add("fx-err");
+  $(`#ccNodeFields [data-f="${REQUIRED[bad.name][0]}"]`)?.focus();
+  toast(`${NODE_TYPES[bad.name].label}: ${REQUIRED[bad.name][1]} wajib diisi`, "error");
+  return false;
+}
 
 $("#addCcBtn").addEventListener("click", () => openCcEditor());
 $("[data-new-cc]").addEventListener("click", () => openCcEditor());
@@ -973,40 +1212,96 @@ $("#ccGrid").addEventListener("click", (e) => {
 });
 $("#ccBack").addEventListener("click", () => setView("custom"));
 $("#ccTrigger").addEventListener("input", renderParams);
+$("#ccForm").addEventListener("input", (e) => !e.target.closest("#ccTest") && markDirty());
 
+// Palette: tarik ke canvas, atau klik → node baru setelah node terpilih (atau node terakhir)
+$("#ccPalToggle").addEventListener("click", () => {
+  const collapsed = $("#ccAdd").classList.toggle("collapsed");
+  $("#ccPalToggle").setAttribute("aria-expanded", String(!collapsed));
+});
+$("#ccAdd").addEventListener("dragstart", (e) => {
+  const b = e.target.closest("[data-add]");
+  if (b) e.dataTransfer.setData("text/x-node", b.dataset.add);
+});
+$("#ccCanvas").addEventListener("dragover", (e) => e.preventDefault());
+$("#ccCanvas").addEventListener("drop", (e) => {
+  const type = e.dataTransfer.getData("text/x-node");
+  if (!NODE_TYPES[type]) return;
+  e.preventDefault();
+  const r = df.precanvas.getBoundingClientRect();
+  const id = addNode(type, (e.clientX - r.x) / df.zoom - 20, (e.clientY - r.y) / df.zoom - 20, newData(type));
+  selectOnCanvas(id);
+  renderVars();
+});
 $("#ccAdd").addEventListener("click", (e) => {
   const b = e.target.closest("[data-add]");
   if (!b) return;
-  draftSteps.push(b.dataset.add === "http" ? { type: "http", method: "GET", save_as: "res" } : { type: b.dataset.add });
-  renderSteps();
-  $(`#ccSteps .step:last-child [data-f]`)?.focus();
+  const nodes = liveNodes();
+  const from = nodes.find((n) => String(n.id) === curNode && Object.keys(n.outputs).length) || nodes.filter((n) => Object.keys(n.outputs).length).at(-1);
+  if (from) return addAfter(String(from.id), "output_1", b.dataset.add);
+  selectOnCanvas(addNode(b.dataset.add, 300, 160, newData(b.dataset.add)));
+});
+$("#ccPicker").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pick]");
+  if (!b) return;
+  hidePops();
+  addAfter(pickFrom.node, pickFrom.port, b.dataset.pick);
+});
+$(".fx-zoom").addEventListener("click", (e) => {
+  const z = e.target.closest("[data-zoom]")?.dataset.zoom;
+  if (z === "fit") fitView();
+  else if (z) df[`zoom_${z}`]();
 });
 
-$("#ccSteps").addEventListener("input", (e) => {
+$("#ccMenuBtn").addEventListener("click", () => {
+  $("#ccPicker").hidden = true;
+  $("#ccMenu").hidden = !$("#ccMenu").hidden;
+});
+$("#ccMenu").addEventListener("click", (e) => {
+  const m = e.target.closest("[data-menu]")?.dataset.menu;
+  hidePops();
+  if (m === "settings") selectOnCanvas(liveNodes().find((n) => n.name === "trigger").id);
+  if (m === "fit") fitView();
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".fx-menu, #ccPicker, .fx-plus")) hidePops();
+});
+
+// Panel node → simpan ke data node + perbarui tampilan node di canvas
+$("#ccNodeFields").addEventListener("input", (e) => {
   const f = e.target.dataset.f;
-  if (f) draftSteps[e.target.closest(".step").dataset.i][f] = e.target.value;
+  if (!f || !curNode) return;
+  const n = df.drawflow.drawflow.Home.data[curNode];
+  n.data[f] = e.target.value;
+  refreshNode(curNode);
+  $(`#node-${curNode}`).classList.remove("fx-err");
+  if (["save_as", "name"].includes(f)) renderVars();
 });
-$("#ccSteps").addEventListener("change", (e) => {
-  if (e.target.dataset.f === "if") renderSteps(); // perbarui ringkasan kondisi
-});
+$("#ccNodeDel").addEventListener("click", () => curNode && df.removeNodeId(`node-${curNode}`));
+$("#ccDrawerClose").addEventListener("click", unselect);
 
-$("#ccSteps").addEventListener("click", (e) => {
-  const i = Number(e.target.closest(".step")?.dataset.i);
-  const move = e.target.closest("[data-move]");
-  if (move) {
-    const j = i + Number(move.dataset.move);
-    [draftSteps[i], draftSteps[j]] = [draftSteps[j], draftSteps[i]];
-    renderSteps();
-  }
-  if (e.target.closest("[data-remove]")) {
-    draftSteps.splice(i, 1);
-    renderSteps();
+$("#ccTestToggle").addEventListener("click", () => {
+  $("#ccTest").hidden = !$("#ccTest").hidden;
+  if (!$("#ccTest").hidden) $("#ccTestArgs").focus();
+});
+$("#ccTestClose").addEventListener("click", () => ($("#ccTest").hidden = true));
+
+document.addEventListener("keydown", (e) => {
+  if (state.view !== "ccedit") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    $("#ccForm").requestSubmit();
+  } else if (e.key === "Escape") {
+    if (!$("#ccPicker").hidden || !$("#ccMenu").hidden) hidePops();
+    else if (!$("#ccDrawer").hidden) unselect();
+    else $("#ccTest").hidden = true;
   }
 });
+window.addEventListener("beforeunload", (e) => state.view === "ccedit" && dirty && e.preventDefault());
 
 // Ingat kolom teks terakhir yang fokus supaya chip variabel bisa disisipkan ke sana
 $("#ccForm").addEventListener("focusin", (e) => {
-  if (e.target.matches("#ccSteps input, #ccSteps textarea, #ccUsage")) lastField = e.target;
+  if (e.target.matches("#ccNodeFields input, #ccNodeFields textarea, #ccUsage")) lastField = e.target;
 });
 // mousedown dicegah supaya fokus kolom tidak hilang saat chip diklik
 $("#ccVars").addEventListener("mousedown", (e) => e.target.closest("[data-var]") && e.preventDefault());
@@ -1029,21 +1324,29 @@ const bubble = (o) =>
       ? `<div class="bubble bot"><img src="${esc(o.url)}" alt="" loading="lazy" onerror="this.replaceWith('🖼️ ' + this.src)" />${o.caption ? `<div>${esc(o.caption)}</div>` : ""}</div>`
       : `<div class="bubble react">${esc(o.emoji)}</div>`;
 
+function markTrace(trace = [], failed = false) {
+  $$("#ccCanvas .fx-ran, #ccCanvas .fx-err").forEach((el) => el.classList.remove("fx-ran", "fx-err"));
+  trace.forEach((id, i) => $(`#node-${id.slice(1)}`)?.classList.add(failed && i === trace.length - 1 ? "fx-err" : "fx-ran"));
+}
+
 async function runTest() {
+  if (!checkGraph()) return;
   const btn = $("#ccTestBtn");
   const args = $("#ccTestArgs").value.trim();
   const sent = `${$("#ccTestPrefix").textContent} ${args}`.trim();
   btn.disabled = true;
+  markTrace();
   $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble bot typing">mengetik…</div>`;
   try {
     const r = await api("/custom-commands/test", { method: "POST", body: { ...ccBody(), args } });
     $("#ccChat").innerHTML =
       `<div class="bubble user">${esc(sent)}</div>` +
       (r.output.map(bubble).join("") || `<p class="chat-empty">Bot tidak mengirim apa-apa.</p>`) +
-      (r.error ? `<div class="bubble error">❌ ${esc(r.error)}</div>` : "");
-    const { args: _a, argv, nomor, sender, nama, trigger, ...vars } = r.vars;
-    $("#ccTestVarsBox").hidden = !Object.keys(vars).length;
-    $("#ccTestVars").textContent = JSON.stringify(vars, null, 2);
+      (r.error ? `<div class="bubble error">❌ ${esc(r.error)}</div>` : "") +
+      (r.trace.length ? `<p class="chat-empty">Klik node yang menyala untuk melihat datanya.</p>` : "");
+    markTrace(r.trace, Boolean(r.error));
+    lastVars = r.vars;
+    if (curNode) openDrawer(curNode);
   } catch (error) {
     $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble error">❌ ${esc(error.message)}</div>`;
   } finally {
@@ -1060,15 +1363,16 @@ $("#ccTestArgs").addEventListener("keydown", (e) => {
 
 $("#ccForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!checkGraph()) return;
   try {
     const saved = editingCc
       ? await api(`/custom-commands/${encodeURIComponent(editingCc.id)}`, { method: "PUT", body: ccBody() })
       : await api("/custom-commands", { method: "POST", body: ccBody() });
     toast("Command disimpan, langsung aktif di bot");
     editingCc = saved;
+    setClean();
     $("#ccDelete").hidden = false;
     VIEWS.ccedit.title = `!custom ${saved.trigger}`;
-    $("#viewTitle").textContent = VIEWS.ccedit.title;
     loadAll({ silent: true });
   } catch (error) {
     toast(error.message, "error");
@@ -1081,6 +1385,7 @@ $("#ccDelete").addEventListener("click", async () => {
   try {
     await api(`/custom-commands/${encodeURIComponent(editingCc.id)}`, { method: "DELETE" });
     toast("Command dihapus");
+    setClean();
     setView("custom");
     loadAll({ silent: true });
   } catch (error) {

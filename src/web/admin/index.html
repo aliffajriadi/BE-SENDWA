@@ -7,6 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="vendor/drawflow.min.css" />
   <link rel="stylesheet" href="style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2310b981'/><path d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
   <script>
@@ -280,73 +281,92 @@
         <p class="muted docs-foot">API verifikasi nomor WhatsApp punya dokumentasi sendiri di <a href="/docs" target="_blank" rel="noopener">/docs →</a></p>
       </section>
 
-      <!-- Custom command: editor (halaman penuh) -->
+      <!-- Custom command: editor flow layar penuh -->
       <section class="view" data-view="ccedit" hidden>
-        <form id="ccForm" class="cc-editor" novalidate>
-          <div class="cc-editor-bar">
-            <button type="button" class="btn btn-ghost" id="ccBack" aria-label="Kembali ke semua command">←<span class="hide-sm"> Semua command</span></button>
-            <div class="cc-editor-actions">
-              <button type="button" class="btn btn-ghost danger-text" id="ccDelete" hidden><svg><use href="#i-trash"/></svg>Hapus</button>
-              <button type="submit" class="btn btn-primary"><svg><use href="#i-check"/></svg>Simpan</button>
+        <form id="ccForm" class="fx" novalidate>
+          <div class="fx-bar">
+            <button type="button" class="icon-btn" id="ccBack" title="Kembali ke semua command" aria-label="Kembali">←</button>
+            <div class="cc-signature fx-sig"><span class="mono">!custom</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" aria-label="Format command" required /></div>
+            <span class="fx-dirty" id="ccDirty" hidden>● <span class="hide-sm">Belum disimpan</span></span>
+            <div class="fx-bar-actions">
+              <label class="switch hide-sm" title="Command aktif di bot"><input type="checkbox" id="ccActive" checked /><span class="switch-track"></span><span>Aktif</span></label>
+              <button type="button" class="btn btn-ghost" id="ccTestToggle" title="Coba command">▶<span class="hide-sm"> Tes</span></button>
+              <button type="submit" class="btn btn-primary" title="Simpan (Ctrl+S)"><svg><use href="#i-check"/></svg><span class="hide-sm">Simpan</span></button>
+              <div class="fx-menu">
+                <button type="button" class="icon-btn" id="ccMenuBtn" aria-label="Menu lainnya" aria-haspopup="true">⋯</button>
+                <div class="fx-pop" id="ccMenu" hidden>
+                  <button type="button" data-menu="settings">⚙️ Pengaturan command</button>
+                  <button type="button" data-menu="fit">⛶ Tampilkan semua node</button>
+                  <button type="button" data-menu="delete" id="ccDelete" class="danger-text">🗑️ Hapus command</button>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div class="cc-layout">
-            <div class="cc-main">
-              <div class="panel stack">
-                <div class="panel-head"><h2>Format command</h2></div>
-                <label class="field">
-                  <span>Yang diketik user <small class="muted">— tulis parameter dalam kurung kurawal</small></span>
-                  <div class="cc-signature"><span class="mono">!custom</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" required /></div>
-                </label>
-                <div class="cc-params" id="ccParams"></div>
-                <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
-                <label class="field"><span>Pesan cara pakai <small class="muted">(opsional, dikirim kalau parameter kurang)</small></span>
-                  <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !custom deletetask <id> <alasan>"></textarea></label>
-              </div>
+          <div class="fx-body" id="ccBody">
+            <div id="ccCanvas" tabindex="0"></div>
 
-              <div class="panel stack">
-                <div class="panel-head"><h2>Flow</h2><span class="muted cc-hint">Dijalankan dari atas ke bawah</span></div>
-                <ol class="steps" id="ccSteps"></ol>
-                <div class="step-add" id="ccAdd">
-                  <span class="muted">Tambah langkah</span>
-                  <div class="step-add-btns">
-                    <button type="button" class="chip-btn t-reply" data-add="reply">💬 Balas teks</button>
-                    <button type="button" class="chip-btn t-http" data-add="http">🌐 Hit API</button>
-                    <button type="button" class="chip-btn t-image" data-add="image">🖼️ Gambar</button>
-                    <button type="button" class="chip-btn t-react" data-add="react">😀 Reaksi</button>
-                    <button type="button" class="chip-btn t-stop" data-add="stop">⛔ Berhenti</button>
-                  </div>
-                </div>
+            <div class="fx-palette" id="ccAdd" aria-label="Daftar node">
+              <button type="button" class="fx-pal-toggle" id="ccPalToggle" aria-expanded="true"><b>＋ Node</b><span class="muted">▾</span></button>
+              <div class="fx-pal-list">
+                <button type="button" class="fx-pal t-reply" draggable="true" data-add="reply" title="Balas teks"><span class="fx-pal-ico">💬</span><span>Balas teks</span></button>
+                <button type="button" class="fx-pal t-http" draggable="true" data-add="http" title="Hit API"><span class="fx-pal-ico">🌐</span><span>Hit API</span></button>
+                <button type="button" class="fx-pal t-if" draggable="true" data-add="if" title="Kondisi IF"><span class="fx-pal-ico">🔀</span><span>Kondisi IF</span></button>
+                <button type="button" class="fx-pal t-set" draggable="true" data-add="set" title="Set variabel"><span class="fx-pal-ico">📝</span><span>Set variabel</span></button>
+                <button type="button" class="fx-pal t-image" draggable="true" data-add="image" title="Gambar"><span class="fx-pal-ico">🖼️</span><span>Gambar</span></button>
+                <button type="button" class="fx-pal t-react" draggable="true" data-add="react" title="Reaksi"><span class="fx-pal-ico">😀</span><span>Reaksi</span></button>
+                <button type="button" class="fx-pal t-stop" draggable="true" data-add="stop" title="Berhenti"><span class="fx-pal-ico">⛔</span><span>Berhenti</span></button>
               </div>
             </div>
 
-            <aside class="cc-side">
-              <div class="panel stack">
-                <div class="panel-head"><h2>Pengaturan</h2></div>
-                <label class="field"><span>Biaya token <small class="muted">(0 = gratis, tanpa daftar)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
-                <label class="switch"><input type="checkbox" id="ccActive" checked /><span class="switch-track"></span><span>Aktif</span></label>
-                <label class="switch"><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
-              </div>
+            <div class="fx-zoom">
+              <button type="button" data-zoom="out" aria-label="Perkecil">−</button>
+              <span id="ccZoomLabel">100%</span>
+              <button type="button" data-zoom="in" aria-label="Perbesar">+</button>
+              <button type="button" data-zoom="fit" title="Tampilkan semua node" aria-label="Tampilkan semua node">⛶</button>
+            </div>
+            <p class="fx-help hide-sm">Klik <b>+</b> di ujung node untuk lanjut · seret titik ● untuk menyambung · Delete hapus · Ctrl+S simpan</p>
 
-              <div class="panel stack">
-                <div class="panel-head"><h2>Variabel</h2></div>
-                <p class="muted cc-hint">Klik untuk menyisipkan ke kolom yang sedang aktif.</p>
-                <div class="var-chips" id="ccVars"></div>
-                <p class="muted cc-hint">Hasil Hit API: <code>{{res.ok}}</code> <code>{{res.status}}</code> <code>{{res.data.field}}</code>. Pakai <code>|url</code> di URL, misal <code>{{kota|url}}</code>.</p>
-              </div>
+            <div class="fx-pop fx-picker" id="ccPicker" hidden></div>
 
-              <div class="panel stack cc-test">
-                <div class="panel-head"><h2>Coba langsung</h2></div>
-                <div class="chat" id="ccChat"><p class="chat-empty">Ketik argumen lalu tekan Kirim untuk melihat balasan bot. API sungguhan akan dipanggil.</p></div>
-                <div class="chat-input">
-                  <span class="mono muted" id="ccTestPrefix">!custom …</span>
-                  <input id="ccTestArgs" placeholder="12 salah input" autocomplete="off" />
-                  <button type="button" class="btn btn-primary" id="ccTestBtn"><svg><use href="#i-send"/></svg></button>
+            <aside class="fx-drawer" id="ccDrawer" hidden>
+              <div class="fx-drawer-head">
+                <h2 id="ccDrawerTitle"></h2>
+                <button type="button" class="icon-btn danger" id="ccNodeDel" title="Hapus node" aria-label="Hapus node"><svg><use href="#i-trash"/></svg></button>
+                <button type="button" class="icon-btn" id="ccDrawerClose" title="Tutup (Esc)" aria-label="Tutup">✕</button>
+              </div>
+              <div class="fx-drawer-body">
+                <div class="stack" id="ccTrigPanel">
+                  <div class="cc-params" id="ccParams"></div>
+                  <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
+                  <label class="field"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>
+                    <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !custom deletetask <id> <alasan>"></textarea></label>
+                  <label class="field"><span>Biaya token <small class="muted">(0 = gratis)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
+                  <label class="switch"><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
                 </div>
-                <details class="help" id="ccTestVarsBox" hidden><summary>Data variabel</summary><pre class="test-out mono" id="ccTestVars"></pre></details>
+                <div class="stack" id="ccNodeFields"></div>
+                <details class="help" id="ccNodeOutBox" open hidden><summary>Hasil tes terakhir</summary><pre class="test-out mono" id="ccNodeOut"></pre></details>
+                <div class="fx-vars">
+                  <span class="fx-label">Variabel <small class="muted">— klik untuk sisipkan</small></span>
+                  <div class="var-chips" id="ccVars"></div>
+                  <p class="muted cc-hint">Hasil API: <code>{{res.ok}}</code> <code>{{res.status}}</code> <code>{{res.data.field}}</code>, array: <code>{{res.data.0.nama}}</code>. Di URL pakai <code>|url</code>.</p>
+                </div>
               </div>
             </aside>
+
+            <div class="fx-test" id="ccTest" hidden>
+              <div class="fx-drawer-head">
+                <h2>▶ Tes command</h2>
+                <span class="muted cc-hint hide-sm">API sungguhan akan dipanggil</span>
+                <button type="button" class="icon-btn" id="ccTestClose" title="Tutup" aria-label="Tutup">✕</button>
+              </div>
+              <div class="chat" id="ccChat"></div>
+              <div class="chat-input">
+                <span class="mono muted" id="ccTestPrefix">!custom …</span>
+                <input id="ccTestArgs" placeholder="argumen, mis. 12 salah input" autocomplete="off" />
+                <button type="button" class="btn btn-primary" id="ccTestBtn" aria-label="Kirim"><svg><use href="#i-send"/></svg></button>
+              </div>
+            </div>
           </div>
         </form>
       </section>
@@ -512,6 +532,7 @@
 
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
+  <script src="vendor/drawflow.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
