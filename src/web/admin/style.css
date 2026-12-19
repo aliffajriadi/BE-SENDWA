@@ -434,7 +434,7 @@ a.btn { text-decoration: none; }
 .t-reply { --c: var(--c-reply); } .t-http { --c: var(--c-http); } .t-image { --c: var(--c-image); }
 .t-react { --c: var(--c-react); } .t-stop { --c: var(--c-stop); } .t-trigger { --c: var(--c-trigger); }
 .t-if { --c: var(--c-if); } .t-set { --c: var(--c-set); }
-.t-code { --c: #db2777; } .t-respond { --c: #65a30d; }
+.t-code { --c: #db2777; } .t-respond { --c: #65a30d; } .t-db { --c: #0d9488; }
 
 /* Daftar */
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
@@ -562,6 +562,26 @@ body.is-editor .view[data-view="ccedit"] { flex: 1; min-height: 0; }
   min-height: 280px; resize: vertical; background: var(--surface-2);
 }
 .fx-drawer.full .code-field { min-height: 50vh; }
+/* Textarea node: tinggi mengikuti isi, tombol format di bawahnya */
+#ccNodeFields .field { position: relative; }
+#ccNodeFields textarea:not(.code-field) { field-sizing: content; min-height: 84px; max-height: 60vh; font-size: 14px; line-height: 1.6; }
+#ccNodeFields textarea[data-f="text"] { min-height: 160px; }
+.fx-tools { display: flex; gap: 4px; }
+.fx-tools button {
+  min-width: 32px; height: 30px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.fx-tools button:hover { border-color: var(--primary); }
+.fx-ac { left: 0; right: 0; max-height: 260px; overflow-y: auto; }
+.fx-ac button { padding: 6px 10px; font-family: var(--mono); font-size: 12.5px; }
+.fx-ac button.active { background: var(--primary-soft); color: var(--primary); }
+.db-view { margin-top: 10px; max-height: 320px; overflow: auto; }
+.db-view table { font-size: 12.5px; margin-top: 6px; }
+.db-view th, .db-view td { padding: 6px 10px; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.tb-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.tb-cell { max-width: 320px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#rowFields textarea { field-sizing: content; min-height: 42px; max-height: 40vh; }
+#rowFields .row-2 { align-items: start; }
 .btn-sm { height: 34px; padding: 0 12px; font-size: 13px; }
 .fx-kind { display: flex; }
 .fx-kind button { flex: 1; }

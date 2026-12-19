@@ -9,10 +9,11 @@ import { PREFIX as VERIFY_PREFIX } from "../features/verification/verification.j
 import { handleVerification } from "./verification.js";
 import { ANNOUNCE_GROUP } from "./commands/general.js";
 import { PREFIX as CUSTOM_PREFIX } from "../features/custom/custom-command.js";
+import { isGroupInfo } from "../features/tools/group-info.js";
 
 /**
  * Pipeline pesan masuk:
- *   filter → dedupe → [grup: hanya !custom] → [verifikasi "@..." → selesai] → context → anti-spam → relay confess → router command
+ *   filter → dedupe → [grup: hanya !custom & !grub] → [verifikasi "@..." → selesai] → context → anti-spam → relay confess → router command
  */
 export const handleMessage = async (sock, { messages, type }) => {
   if (type !== "notify") return;
@@ -30,10 +31,10 @@ export const handleMessage = async (sock, { messages, type }) => {
     if (jidNormalizedUser(msg.key.participant) === botId) return;
   }
 
-  // Di grup bot hanya merespon !custom (grup pengumuman tetap diteruskan ke Discord)
+  // Di grup bot hanya merespon !custom dan !grub (grup pengumuman tetap diteruskan ke Discord)
   if (jid.endsWith("@g.us") && jid !== ANNOUNCE_GROUP) {
     const { text } = extractText(msg.message);
-    if (!text.trim().toLowerCase().startsWith(CUSTOM_PREFIX)) return;
+    if (!text.trim().toLowerCase().startsWith(CUSTOM_PREFIX) && !isGroupInfo(text)) return;
   }
 
   // Jalur cepat verifikasi: chat pribadi yang diawali prefix tidak masuk pipeline command

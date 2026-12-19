@@ -93,6 +93,7 @@ const VIEWS = {
   docs: { title: "Dokumentasi API", subtitle: "Endpoint untuk kirim pesan WhatsApp dari website atau aplikasi lain" },
   ccedit: { title: "Command baru", subtitle: "Atur format, flow, lalu coba langsung sebelum disimpan", nav: "custom" },
   custom: { title: "Custom Command", subtitle: "Dipanggil dengan !custom <command>: balas teks, hit API, kirim gambar, tanpa ubah kode" },
+  tables: { title: "Tabel", subtitle: "Data yang dipakai node Database di custom command" },
   verifications: { title: "Verifikasi WA", subtitle: "User mengirim @… VERF-XXXXXX ke bot, lalu webhook dikirim ke project (100 terakhir)" },
 };
 
@@ -168,6 +169,7 @@ function setView(view) {
   $("#viewTitle").textContent = VIEWS[view].title;
   $("#viewSubtitle").textContent = VIEWS[view].subtitle;
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
+  if (view === "tables") loadTables();
 }
 
 $("#nav").addEventListener("click", (e) => {
@@ -215,6 +217,7 @@ async function loadStatus() {
 $("#refreshBtn").addEventListener("click", () => {
   loadAll();
   loadStatus();
+  if (state.view === "tables") loadTables();
 });
 
 function renderAll() {
@@ -835,6 +838,7 @@ $("#verForm").addEventListener("submit", async (e) => {
 });
 
 /* ═══════════════ Custom command ═══════════════ */
+// Definisi kolom: [kunci, label, jenis, placeholder, op?] — op = hanya tampil untuk operasi database itu
 const TO_FIELD = ["to", "Kirim ke", "input", "kosong = balas pengirim · 08xxx · {{body.phone}} · 1203…@g.us"];
 const CODE_SAMPLE = `// vars berisi semua variabel: vars.args, vars.res.data, vars.body, dst.
 const items = vars.res?.data ?? [];
@@ -875,7 +879,25 @@ const NODE_TYPES = {
     fields: [["cond", "Kondisi", "input", "{{res.status}} == 200"]],
     hint: "Contoh: <code>{{res.ok}}</code> · <code>!{{res.ok}}</code> · <code>{{res.status}} == 200</code> · <code>{{n}} > 5</code> · <code>{{args}} contains halo</code>. Titik atas = <b>ya</b>, bawah = <b>tidak</b>.",
   },
-  set: { icon: "📝", label: "Set variabel", fields: [["name", "Nama variabel", "input", "total"], ["value", "Nilai", "textarea", "{{res.data.count}}"]] },
+  set: {
+    icon: "📝",
+    label: "Set variabel",
+    fields: [["name", "Nama variabel", "input", "total"], ["value", "Nilai", "textarea", "{{harga * jumlah}}"]],
+    hint: "Bisa hitungan: <code>{{harga * jumlah + 1000}}</code>. Operator <code>+ - * x / %</code> dan kurung; variabel kosong dihitung 0. Bisa dipakai di semua kolom, juga dengan filter: <code>{{harga * 2 | rupiah}}</code>.",
+  },
+  db: {
+    icon: "🗄️",
+    label: "Database",
+    fields: [
+      ["op", "Operasi", ["insert", "select", "update", "delete"]],
+      ["table", "Nama tabel", "input", "pengeluaran"],
+      ["data", "Data (satu kolom per baris)", "textarea", "nomor = {{nomor}}\nnominal = {{nominal}}", ["insert", "update"]],
+      ["where", "Filter (satu syarat per baris)", "textarea", "nomor == {{nomor}}\nnominal > 1000", ["select", "update", "delete"]],
+      ["limit", "Maksimal baris (1–100)", "input", "50", ["select"]],
+      ["save_as", "Simpan hasil ke variabel", "input", "db"],
+    ],
+    hint: `Tabel dibuat otomatis dan dipakai bersama semua command. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
+  },
   image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
   react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: "chat" },
   respond: {
@@ -887,6 +909,8 @@ const NODE_TYPES = {
   },
   stop: { icon: "⛔", label: "Berhenti", fields: [], hint: "Flow langsung selesai di sini." },
 };
+// Nama variabel hasil kalau "Simpan ke variabel" dikosongkan
+const SAVE_AS = { http: "res", code: "out", db: "db" };
 const outPorts = (type) => (type === "if" ? 2 : type === "stop" ? 0 : 1);
 const BASE_VARS = {
   chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]],
@@ -946,13 +970,18 @@ function renderCustom() {
 
 /* ── Canvas (Drawflow) ── */
 const REQUIRED = { reply: ["text", "Pesan"], http: ["url", "URL"], if: ["cond", "Kondisi"], set: ["name", "Nama variabel"], image: ["url", "URL gambar"], react: ["emoji", "Emoji"], code: ["code", "Kode"] };
+const requiredFields = (type, d) => {
+  if (type !== "db") return REQUIRED[type] ? [REQUIRED[type]] : [];
+  const op = d.op || "insert";
+  return [["table", "Nama tabel"], ...(["insert", "update"].includes(op) ? [["data", "Data"]] : []), ...(["update", "delete"].includes(op) ? [["where", "Filter"]] : [])];
+};
 const kindLabel = (k) => ({ webhook: "Webhook", schedule: "Jadwal" })[k] ?? "Pesan WA";
 // [kolom, pesan] kalau node belum bisa dipakai, null kalau lengkap
 const nodeProblem = (type, d) => {
   const def = NODE_TYPES[type];
   if (def.kind && def.kind !== ccKind) return [null, `hanya untuk trigger ${kindLabel(def.kind)}`];
-  const req = REQUIRED[type];
-  if (req && !String(d[req[0]] ?? "").trim()) return [req[0], `${req[1]} wajib diisi`];
+  const req = requiredFields(type, d).find(([k]) => !String(d[k] ?? "").trim());
+  if (req) return [req[0], `${req[1]} wajib diisi`];
   if (ccKind !== "chat" && (type === "reply" || type === "image") && !String(d.to ?? "").trim()) return ["to", `Kirim ke wajib diisi untuk trigger ${kindLabel(ccKind)}`];
   return null;
 };
@@ -969,6 +998,7 @@ const nodeSummary = (type, d) =>
     reply: d.text && (d.to ? `→ ${d.to}: ${d.text}` : d.text),
     image: d.url && (d.to ? `→ ${d.to}: ${d.url}` : d.url),
     react: d.emoji,
+    db: d.table && `${d.op || "insert"} ${d.table}: ${((d.op || "insert") === "insert" ? d.data : d.where) || "semua"}`,
     stop: "Flow selesai",
   })[type] || "Belum diatur";
 
@@ -1111,6 +1141,7 @@ const newData = (type) =>
   ({
     http: { method: "GET", save_as: "res" },
     code: { code: CODE_SAMPLE, save_as: "out" },
+    db: { op: "insert", save_as: "db" },
     respond: { status: "200", body: '{"ok": true}' },
   })[type] ?? {};
 
@@ -1146,6 +1177,14 @@ function openPicker(btn) {
   pk.style.top = `${Math.max(8, Math.min(r.top - body.top - 20, body.height - pk.offsetHeight - 8))}px`;
 }
 
+// Tombol di bawah textarea: format teks WhatsApp (pesan & caption) + sisip hitungan
+const toolbar = (key) => {
+  const wa = [["*", "<b>B</b>", "Tebal (Ctrl+B)"], ["_", "<i>I</i>", "Miring (Ctrl+I)"], ["~", "<s>S</s>", "Coret"], ["```", "&lt;/&gt;", "Monospace"]];
+  return `<div class="fx-tools">${(["text", "caption"].includes(key) ? wa : [])
+    .map(([w, html, title]) => `<button type="button" data-wrap="${w}" title="${title}" aria-label="${title}">${html}</button>`)
+    .join("")}<button type="button" data-calc title="Sisipkan hitungan + - * / %">🧮 Hitung</button></div>`;
+};
+
 function openDrawer(id) {
   hidePops();
   curNode = id;
@@ -1161,6 +1200,7 @@ function openDrawer(id) {
   if (!isTrig) {
     $("#ccNodeFields").innerHTML =
       def.fields
+        .filter(([, , , , ops]) => !ops || ops.includes(n.data.op || "insert"))
         .map(([key, label, kind, ph]) => {
           const v = esc(n.data[key] ?? "");
           const input = Array.isArray(kind)
@@ -1168,17 +1208,18 @@ function openDrawer(id) {
             : kind === "code"
               ? `<textarea rows="16" data-f="${key}" class="mono code-field" spellcheck="false" autocapitalize="off">${v}</textarea>`
               : kind === "textarea"
-              ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body"].includes(key) ? "mono" : ""}">${v}</textarea>`
-              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind !== "chat" ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond"].includes(key) ? "mono" : ""}" />`;
-          const required = REQUIRED[n.name]?.[0] === key || (key === "to" && ccKind !== "chat");
+              ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body", "data", "where"].includes(key) ? "mono" : ""}">${v}</textarea>${toolbar(key)}`
+              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind !== "chat" ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond", "table"].includes(key) ? "mono" : ""}" />`;
+          const required = requiredFields(n.name, n.data).some(([k]) => k === key) || (key === "to" && ccKind !== "chat");
           const lbl = key === "to" && ccKind !== "chat" ? "Kirim ke (nomor / grup)" : label;
           return `<label class="field"><span>${lbl}${required ? ' <small class="muted">wajib</small>' : ""}</span>${input}</label>`;
         })
         .join("") +
       (def.snippet ? `<div><button type="button" class="btn btn-ghost btn-sm" data-snippet>🔁 Sisipkan loop daftar</button></div>` : "") +
+      (n.name === "db" ? `<div><button type="button" class="btn btn-ghost btn-sm" data-db-view>👁 Lihat isi tabel</button><div class="db-view" id="ccDbView"></div></div>` : "") +
       (def.hint ? `<p class="muted cc-hint">${def.hint}</p>` : "");
   }
-  const key = n.name === "http" ? n.data.save_as || "res" : n.name === "code" ? n.data.save_as || "out" : n.name === "set" ? n.data.name : null;
+  const key = n.name === "set" ? n.data.name : SAVE_AS[n.name] && (n.data.save_as || SAVE_AS[n.name]);
   const out = key ? lastVars?.[key] : undefined;
   $("#ccNodeOutBox").hidden = out === undefined;
   if (out !== undefined) $("#ccNodeOut").textContent = JSON.stringify(out, null, 2).slice(0, 5000);
@@ -1201,6 +1242,8 @@ function renderVars() {
           ? [[`${n.data.save_as || "res"}.data`, "hasil API"]]
           : n.name === "code"
             ? [[n.data.save_as || "out", "hasil code"]]
+            : n.name === "db"
+              ? ["rows", "count"].map((k) => [`${n.data.save_as || "db"}.${k}`, "hasil database"])
             : n.name === "set" && n.data.name
               ? [[n.data.name, "variabel"]]
               : [],
@@ -1375,7 +1418,7 @@ $("#ccHookRun").addEventListener("click", runTest);
 function loopSnippet() {
   const src = { ...(lastVars ?? {}), ...(lastRequest ? { body: lastRequest.body } : {}) };
   for (const [k, v] of Object.entries(src)) {
-    const [path, arr] = Array.isArray(v?.data) ? [`${k}.data`, v.data] : Array.isArray(v) ? [k, v] : [];
+    const [path, arr] = Array.isArray(v?.data) ? [`${k}.data`, v.data] : Array.isArray(v?.rows) ? [`${k}.rows`, v.rows] : Array.isArray(v) ? [k, v] : [];
     if (!arr?.length) continue;
     const first = arr[0];
     const field = first && typeof first === "object" ? Object.keys(first).find((f) => typeof first[f] === "string") ?? Object.keys(first)[0] : "this";
@@ -1384,17 +1427,105 @@ function loopSnippet() {
   return "{{#each res.data limit=20}}\n{{@no}}. {{title}}\n{{else}}\nData kosong\n{{/each}}";
 }
 const insertAt = (field, text) => {
-  const { selectionStart: a, selectionEnd: b, value } = field;
-  field.value = value.slice(0, a) + text + value.slice(b);
   field.focus();
-  field.setSelectionRange(a + text.length, a + text.length);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
+  document.execCommand("insertText", false, text); // bukan field.value = …, supaya Ctrl+Z tetap jalan
 };
-$("#ccNodeFields").addEventListener("click", (e) => {
+// Teks yang diblok dibungkus tanda format WA; tanpa blok, kursor ditaruh di tengah
+const wrapSelection = (field, mark) => {
+  const sel = field.value.slice(field.selectionStart, field.selectionEnd);
+  insertAt(field, mark + sel + mark);
+  if (!sel) field.setSelectionRange(field.selectionEnd - mark.length, field.selectionEnd - mark.length);
+};
+
+/* ── Saran variabel saat mengetik {{ ── */
+const acBox = document.createElement("div");
+acBox.className = "fx-pop fx-ac";
+// Kata yang sedang diketik di dalam {{ … yang belum ditutup, null kalau kursor di luar
+const openWord = (field) => {
+  const inner = field.value.slice(0, field.selectionStart).match(/\{\{([^{}|]*)$/)?.[1];
+  return inner === undefined || /^\s*[#/]\w*$/.test(inner) ? null : inner.match(/[\w.@]*$/)[0];
+};
+const insertVar = (field, name) => {
+  if (field.matches(".code-field")) return insertAt(field, `vars.${name}`.replace(/\.(\d+)/g, "[$1]"));
+  const word = openWord(field);
+  if (word === null) return insertAt(field, `{{${name}}}`);
+  const closed = /^[^{}]*\}\}/.test(field.value.slice(field.selectionEnd));
+  field.setSelectionRange(field.selectionStart - word.length, field.selectionEnd);
+  insertAt(field, name + (closed ? "" : "}}"));
+};
+// Jalur semua nilai dari tes terakhir: res.data.0.title, db.rows, …
+const varPaths = (v, prefix = "", depth = 0) =>
+  v && typeof v === "object" && depth < 5
+    ? (Array.isArray(v) ? [["0", v[0]]].filter(() => v.length) : Object.entries(v).filter(([k]) => /^\w+$/.test(k)).slice(0, 40)).flatMap(([k, x]) => [prefix + k, ...varPaths(x, `${prefix}${k}.`, depth + 1)])
+    : [];
+function showSuggest(field) {
+  acBox.remove();
+  const word = field.matches(".code-field") ? null : openWord(field);
+  if (word === null || /^\d/.test(word)) return;
+  const q = word.toLowerCase();
+  const names = new Set([...$$("#ccVars [data-var]").map((b) => b.dataset.var), ...varPaths(lastVars)]);
+  const list = [...names].filter((n) => n !== word && n.toLowerCase().includes(q)).sort((a, b) => b.toLowerCase().startsWith(q) - a.toLowerCase().startsWith(q)).slice(0, 8);
+  if (!list.length || names.has(word)) return;
+  acBox.innerHTML = list.map((n, i) => `<button type="button" tabindex="-1" class="mono ${i ? "" : "active"}" data-ac="${esc(n)}">${esc(n)}</button>`).join("");
+  acBox.style.top = `${field.offsetTop + field.offsetHeight + 4}px`;
+  field.closest(".field").append(acBox);
+}
+acBox.addEventListener("mousedown", (e) => e.preventDefault());
+acBox.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ac]");
+  if (b) insertVar(lastField, b.dataset.ac);
+});
+$("#ccNodeFields").addEventListener("focusout", () => acBox.remove());
+$("#ccNodeFields").addEventListener("keydown", (e) => {
+  const mark = (e.ctrlKey || e.metaKey) && { b: "*", i: "_" }[e.key.toLowerCase()];
+  if (mark && e.target.matches('[data-f="text"], [data-f="caption"]')) {
+    e.preventDefault();
+    return wrapSelection(e.target, mark);
+  }
+  if (!acBox.isConnected || e.isComposing) return;
+  const items = [...acBox.children];
+  const at = items.findIndex((b) => b.classList.contains("active"));
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    items[at].classList.remove("active");
+    items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].classList.add("active");
+  } else if (e.key === "Enter" || e.key === "Tab") insertVar(e.target, items[at].dataset.ac);
+  else if (e.key === "Escape") acBox.remove();
+  else return;
+  e.preventDefault();
+  e.stopPropagation(); // Escape jangan ikut menutup panel
+});
+
+$("#ccNodeFields").addEventListener("mousedown", (e) => e.target.closest(".fx-tools") && e.preventDefault());
+$("#ccNodeFields").addEventListener("click", async (e) => {
+  const tool = e.target.closest(".fx-tools button");
+  if (tool) {
+    const field = tool.closest(".field").querySelector("textarea");
+    if (tool.dataset.wrap) return wrapSelection(field, tool.dataset.wrap);
+    insertAt(field, "{{angka * 2}}");
+    const end = field.selectionEnd;
+    return field.setSelectionRange(end - 11, end - 6); // blok kata "angka" supaya langsung bisa diganti
+  }
+  if (e.target.closest("[data-db-view]")) return viewTable();
   if (!e.target.closest("[data-snippet]")) return;
   const field = $('#ccNodeFields [data-f="text"]');
   if (field) insertAt(field, loopSnippet());
 });
+async function viewTable() {
+  const table = $('#ccNodeFields [data-f="table"]').value.trim();
+  const box = $("#ccDbView");
+  if (!table) return toast("Isi nama tabel dulu", "error");
+  try {
+    const { count, rows } = await api(`/custom-db/${encodeURIComponent(table)}`);
+    const cols = tableCols(rows);
+    box.innerHTML = count
+      ? `<p class="muted cc-hint">${num(count)} baris${count > rows.length ? `, ditampilkan ${rows.length} terbaru` : ""}</p>
+         <table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
+         <tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${cellText(r, c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`
+      : `<p class="muted cc-hint">Tabel masih kosong.</p>`;
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
 // Tab di editor kode = 2 spasi (bukan pindah fokus)
 $("#ccNodeFields").addEventListener("keydown", (e) => {
   if (e.key === "Tab" && !e.shiftKey && e.target.matches(".code-field")) {
@@ -1562,6 +1693,8 @@ $("#ccNodeFields").addEventListener("input", (e) => {
   refreshNode(curNode);
   $(`#node-${curNode}`).classList.remove("fx-err");
   if (["save_as", "name"].includes(f)) renderVars();
+  if (f === "op") return openDrawer(curNode); // kolom yang tampil ikut operasi
+  if (e.target.matches("input, textarea")) showSuggest(e.target);
 });
 $("#ccNodeDel").addEventListener("click", () => curNode && df.removeNodeId(`node-${curNode}`));
 $("#ccDrawerClose").addEventListener("click", unselect);
@@ -1594,13 +1727,8 @@ $("#ccVars").addEventListener("mousedown", (e) => e.target.closest("[data-var]")
 $("#ccVars").addEventListener("click", (e) => {
   const chip = e.target.closest("[data-var]");
   if (!chip) return;
-  const text = `{{${chip.dataset.var}}}`;
-  if (!lastField || !document.contains(lastField)) return copyText(text, "Variabel");
-  const { selectionStart: a, selectionEnd: b, value } = lastField;
-  lastField.value = value.slice(0, a) + text + value.slice(b);
-  lastField.focus();
-  lastField.setSelectionRange(a + text.length, a + text.length);
-  lastField.dispatchEvent(new Event("input", { bubbles: true }));
+  if (!lastField || !document.contains(lastField)) return copyText(`{{${chip.dataset.var}}}`, "Variabel");
+  insertVar(lastField, chip.dataset.var);
 });
 
 const toLabel = (to) => (to ? `<div class="bubble-to">→ ${esc(to.replace("@s.whatsapp.net", ""))}</div>` : "");
@@ -1697,6 +1825,164 @@ $("#ccDelete").addEventListener("click", async () => {
   } catch (error) {
     toast(error.message, "error");
   }
+});
+
+/* ═══════════════ Tabel (database mini) ═══════════════ */
+const MAX_SHOWN = 200; // baris yang digambar sekaligus; sisanya lewat pencarian
+let tables = []; // [{ name, count }]
+let curTable = null;
+let tableRows = [];
+let editingRow = null;
+
+// Nilai kolom selalu teks; objek = baris tabel lain hasil relasi, bukan kolom
+function tableCols(rows) {
+  const cols = new Set(rows.flatMap((r) => Object.keys(r).filter((c) => typeof r[c] !== "object")));
+  ["id", "dibuat"].forEach((c) => cols.delete(c));
+  return ["id", ...cols, "dibuat"];
+}
+const rowLabel = (row) => Object.entries(row).find(([c, v]) => !["id", "dibuat"].includes(c) && typeof v !== "object" && v)?.[1] ?? "";
+// Kolom relasi: "3 · Makanan"
+const cellText = (r, c) => {
+  const target = c.endsWith("_id") && r[c.slice(0, -3)];
+  return esc(r[c] ?? "") + (target && typeof target === "object" ? ` <span class="muted">· ${esc(rowLabel(target))}</span>` : "");
+};
+const tablePath = (name, id) => `/custom-db/${encodeURIComponent(name)}${id === undefined ? "" : `/${id}`}`;
+
+async function loadTables(select = curTable) {
+  try {
+    tables = await api("/custom-db");
+    curTable = tables.find((t) => t.name === select)?.name ?? tables[0]?.name ?? null;
+    const name = curTable;
+    const { rows } = name ? await api(`${tablePath(name)}?limit=5000`) : { rows: [] };
+    if (name !== curTable) return; // tabel lain sudah dipilih selagi menunggu
+    tableRows = rows;
+    renderTable();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function renderTable() {
+  $("#tbSelect").innerHTML = tables.map((t) => `<option value="${esc(t.name)}" ${t.name === curTable ? "selected" : ""}>${esc(t.name)} (${num(t.count)})</option>`).join("");
+  $("#tbSelect").hidden = $("#tbAdd").hidden = $("#tbDrop").hidden = !curTable;
+  const q = $("#tbSearch").value.trim().toLowerCase();
+  const cols = tableCols(tableRows);
+  const list = tableRows.filter((r) => !q || cols.some((c) => cellText(r, c).toLowerCase().includes(esc(q))));
+  const shown = list.slice(0, MAX_SHOWN);
+  $("#tbHead").innerHTML = curTable ? `<tr>${cols.map((c) => `<th>${esc(c)}</th>`).join("")}<th class="actions-col"></th></tr>` : "";
+  $("#tbBody").innerHTML = shown
+    .map(
+      (r) => `<tr>${cols.map((c) => `<td class="${c === "id" ? "mono" : c === "dibuat" ? "muted" : ""}" data-label="${esc(c)}"><div class="tb-cell">${cellText(r, c)}</div></td>`).join("")}
+        <td class="cell-actions-td"><div class="cell-actions">
+          <button class="icon-btn" data-edit-row="${r.id}" title="Edit" aria-label="Edit baris ${r.id}"><svg><use href="#i-edit"/></svg></button>
+          <button class="icon-btn danger" data-del-row="${r.id}" title="Hapus" aria-label="Hapus baris ${r.id}"><svg><use href="#i-trash"/></svg></button>
+        </div></td></tr>`,
+    )
+    .join("");
+  $("#tbEmpty").hidden = list.length > 0;
+  $("#tbEmpty").textContent = curTable ? "Tidak ada baris yang cocok." : "Belum ada tabel. Klik “Tabel baru”, atau pakai node Database di command.";
+  $("#tbCount").textContent = curTable ? `Menampilkan ${num(shown.length)} dari ${num(list.length)} baris${list.length > shown.length ? ", pakai pencarian untuk sisanya" : ""}` : "";
+}
+
+const newColField = () =>
+  `<div class="row-2"><label class="field"><span>Nama kolom</span><input class="mono" data-new-col placeholder="nama" autocomplete="off" /></label>
+    <label class="field"><span>Isi</span><textarea rows="1"></textarea></label></div>`;
+
+// row kosong = baris baru; isNew = sekalian bikin tabel baru
+async function openRowModal(row, isNew = false) {
+  editingRow = row ?? null;
+  const name = curTable;
+  const cols = isNew ? [] : tableCols(tableRows).filter((c) => !["id", "dibuat"].includes(c));
+  // Kolom xxx_id yang tabelnya ada → pilihan dari isi tabel itu
+  const options = {};
+  try {
+    for (const c of cols) {
+      const target = c.endsWith("_id") && tables.find((t) => t.name === c.slice(0, -3));
+      if (target) options[c] = (await api(`${tablePath(target.name)}?limit=5000`)).rows;
+    }
+  } catch (error) {
+    return toast(error.message, "error");
+  }
+  if (name !== curTable) return;
+  $("#rowModalTitle").textContent = isNew ? "Tabel baru" : row ? `Edit ${name} #${row.id}` : `Tambah ke ${name}`;
+  $("#rowTableBox").hidden = !isNew;
+  $("#rowTable").value = isNew ? "" : name;
+  $("#rowFields").innerHTML =
+    cols
+      .map((c) => {
+        const v = String(row?.[c] ?? "");
+        const opts = options[c];
+        const input = opts
+          ? `<select class="select select-field" data-col="${esc(c)}"><option value="">(kosong)</option>${v && !opts.some((o) => String(o.id) === v) ? `<option value="${esc(v)}" selected>${esc(v)} (tidak ditemukan)</option>` : ""}${opts.map((o) => `<option value="${o.id}" ${String(o.id) === v ? "selected" : ""}>${o.id} · ${esc(rowLabel(o))}</option>`).join("")}</select>`
+          : `<textarea rows="1" data-col="${esc(c)}">\n${esc(v)}</textarea>`;
+        return `<label class="field"><span>${esc(c)}</span>${input}</label>`;
+      })
+      .join("") + (cols.length ? "" : newColField());
+  $("#rowModal").showModal();
+  (isNew ? $("#rowTable") : $("#rowFields").querySelector("textarea, select, input")).focus();
+}
+
+$("#tbSelect").addEventListener("change", (e) => {
+  $("#tbSearch").value = "";
+  loadTables(e.target.value);
+});
+$("#tbSearch").addEventListener("input", renderTable);
+$("#tbNew").addEventListener("click", () => openRowModal(null, true));
+$("#tbAdd").addEventListener("click", () => openRowModal());
+$("#rowAddCol").addEventListener("click", () => {
+  $("#rowFields").insertAdjacentHTML("beforeend", newColField());
+  $$("#rowFields [data-new-col]").at(-1).focus();
+});
+
+$("#rowForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("#rowTable").value.trim();
+  if (!name) return toast("Nama tabel wajib diisi", "error");
+  const data = {};
+  for (const el of $$("#rowFields [data-col]")) {
+    // Edit: kirim kolom yang berubah saja, supaya tidak menimpa kolom lain yang baru diubah bot
+    if (!editingRow || el.value !== String(editingRow[el.dataset.col] ?? "").replace(/\r\n?/g, "\n")) data[el.dataset.col] = el.value;
+  }
+  for (const el of $$("#rowFields [data-new-col]")) {
+    const col = el.value.trim();
+    const value = el.closest(".row-2").querySelector("textarea").value;
+    if (!col && !value) continue;
+    if (!col) return toast("Nama kolom wajib diisi", "error");
+    if (col in data || $$("#rowFields [data-col]").some((x) => x.dataset.col === col)) return toast(`Kolom "${col}" sudah ada`, "error");
+    data[col] = value;
+  }
+  if (editingRow && !Object.keys(data).length) return $("#rowModal").close();
+  try {
+    await api(tablePath(name, editingRow?.id), { method: editingRow ? "PUT" : "POST", body: { data } });
+    $("#rowModal").close();
+    toast("Baris disimpan");
+    loadTables(name);
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
+
+async function deleteFromTable(path, message) {
+  try {
+    await api(path, { method: "DELETE" });
+    toast(message);
+    loadTables();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+$("#tbBody").addEventListener("click", async (e) => {
+  const edit = e.target.closest("[data-edit-row]");
+  const del = e.target.closest("[data-del-row]");
+  if (edit) openRowModal(tableRows.find((r) => String(r.id) === edit.dataset.editRow));
+  if (del) {
+    const path = tablePath(curTable, del.dataset.delRow);
+    if (await confirmDialog("Hapus baris?", `Baris #${del.dataset.delRow} di tabel ${curTable} akan dihapus permanen.`)) deleteFromTable(path, "Baris dihapus");
+  }
+});
+$("#tbDrop").addEventListener("click", async () => {
+  const name = curTable;
+  if (await confirmDialog("Hapus tabel?", `Semua isi tabel ${name} akan dihapus permanen, termasuk baris yang dibuat command.`)) deleteFromTable(tablePath(name), "Tabel dihapus");
 });
 
 /* ═══════════════ Dokumentasi API ═══════════════ */

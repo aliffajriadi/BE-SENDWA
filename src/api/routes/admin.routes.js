@@ -24,6 +24,7 @@ import {
   toJid,
 } from "../../features/custom/custom-command.js";
 import { waitForHook, cancelWait } from "../../features/custom/webhook.js";
+import { MAX_ROWS, TABLE_RE, listTables, rowError, runDb } from "../../features/custom/mini-db.js";
 import { nextRuns, nowVars } from "../../features/custom/cron.js";
 
 const toInt = (v, fallback = 0) => {
@@ -288,6 +289,52 @@ export const adminRoutes = ({ getStatus, getSock }) => {
   router.delete("/custom-commands/:id", async (req, res) => {
     await prisma.customCommand.delete({ where: { id: req.params.id } });
     res.json({ success: true });
+  });
+
+  // ── Tabel (database mini node "Database") ────────────────────
+  router.param("table", (req, res, next, table) =>
+    TABLE_RE.test(table) ? next() : res.status(400).json({ message: "Nama tabel hanya huruf/angka/_ (maks 32)" }),
+  );
+  const saveRow = async (req, res, query) => {
+    const data = req.body?.data;
+    const error = rowError(data);
+    if (error) return res.status(400).json({ message: error });
+    let result;
+    try {
+      result = await runDb({ ...query, table: req.params.table, set: () => data });
+    } catch (e) {
+      if (e.code) throw e; // error Prisma: biar ditangani error handler
+      return res.status(400).json({ message: e.message }); // tabel penuh / baris terlalu besar
+    }
+    if (!result.count) return res.status(404).json({ message: "Baris tidak ditemukan" });
+    res.json(result.rows[0]);
+  };
+  const byId = (req) => (row) => String(row.id) === req.params.id;
+
+  router.get("/custom-db", async (req, res) => {
+    res.json(await listTables());
+  });
+
+  // Baris terbaru dulu; ?limit= (default 100)
+  router.get("/custom-db/:table", async (req, res) => {
+    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), MAX_ROWS);
+    res.json(await runDb({ op: "select", table: req.params.table, limit }));
+  });
+
+  router.post("/custom-db/:table", (req, res) => saveRow(req, res, { op: "insert" }));
+
+  // Body { data } cukup berisi kolom yang berubah
+  router.put("/custom-db/:table/:id", (req, res) => saveRow(req, res, { op: "update", match: byId(req) }));
+
+  router.delete("/custom-db/:table/:id", async (req, res) => {
+    const { count } = await runDb({ op: "delete", table: req.params.table, match: byId(req) });
+    if (!count) return res.status(404).json({ message: "Baris tidak ditemukan" });
+    res.json({ success: true });
+  });
+
+  router.delete("/custom-db/:table", async (req, res) => {
+    const { count } = await runDb({ op: "delete", table: req.params.table });
+    res.json({ success: true, count });
   });
 
   // Pratinjau jadwal: 3 waktu jalan berikutnya (WIB) atau pesan error

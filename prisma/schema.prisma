@@ -103,3 +103,13 @@ model CustomCommand {
   updatedAt   DateTime @updatedAt
   @@map("custom_commands")
 }
+
+// Database mini untuk node "Database" di custom command (dipakai bersama semua command)
+model CustomRow {
+  id        Int      @id @default(autoincrement())
+  table     String
+  data      String   // JSON { kolom: nilai }, semua nilai teks
+  createdAt DateTime @default(now())
+  @@index([table])
+  @@map("custom_rows")
+}

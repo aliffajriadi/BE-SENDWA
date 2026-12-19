@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import prisma from "../../config/db.js";
 import { runCode } from "./code-sandbox.js";
 import { parseCron } from "./cron.js";
+import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
 
 /**
  * Custom command: flow bot yang dibuat dari dashboard admin.
@@ -23,15 +24,20 @@ import { parseCron } from "./cron.js";
  *   code     { code, save_as }                       JavaScript (sandbox QuickJS) → {{out...}}
  *   if       { cond }                                cabang "true" / "false"
  *   set      { name, value }                         simpan variabel
+ *   db       { op, table, data, where, limit, save_as } database mini → {{db.rows}}, {{db.count}}
+ *            data: baris "kolom = nilai"; where: baris "kolom == nilai" (semua harus cocok).
+ *            Kolom "kategori_id" otomatis nyambung ke tabel "kategori": {{kategori.nama}}.
+ *            Saat update, nilai lama ada di {{row.kolom}}.
  *   respond  { status, body }                        balasan HTTP ke pemanggil webhook
  *   stop                                             hentikan flow
  *
  * Template: {{path}}, filter {{x|url}} {{x|count}} {{x|join:, }} {{x|yesno:✅,⏳}} {{x|rupiah}},
+ * hitungan {{harga * qty + 1000}} (+ - * x / % dan kurung; variabel kosong = 0),
  * loop {{#each res.data limit=10 where="{{done}} == true"}} {{@no}}. {{title}} {{else}} kosong {{/each}}.
  * Flow lama (array langkah berurutan) otomatis diubah jadi graph lewat toGraph().
  */
 
-export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "code", "if", "set", "respond", "stop"];
+export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "code", "if", "set", "db", "respond", "stop"];
 export const KINDS = ["chat", "webhook", "schedule"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const MAX_NODES = 50;
@@ -71,11 +77,64 @@ const FILTERS = {
   rupiah: (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? toStr(v) : `Rp${Number(v).toLocaleString("id-ID")}`),
 };
 
-const VAR_RE = /\{\{\s*([@\w.]+)\s*((?:\|\s*\w+(?::[^|}]*)?\s*)*)\}\}/g;
+/* Hitungan di dalam {{...}}: + - * / % dan kurung; "x", "×", "÷" juga boleh. */
+const toNum = (v, name) => {
+  if (v == null || v === "") return 0;
+  const n = typeof v === "object" ? NaN : Number(v);
+  if (Number.isNaN(n)) throw new Error(`Hitungan: {{${name}}} bukan angka ("${toStr(v).slice(0, 50)}")`);
+  return n;
+};
+const mul = (a, b) => a * b;
+const div = (a, b) => {
+  if (b === 0) throw new Error("Hitungan: tidak bisa dibagi 0");
+  return a / b;
+};
+const ADD_OPS = { "+": (a, b) => a + b, "-": (a, b) => a - b };
+const MUL_OPS = { "*": mul, x: mul, X: mul, "×": mul, "/": div, "÷": div, "%": (a, b) => a % b };
+
+/** Ubah teks hitungan jadi fungsi (scope) => angka, atau null kalau bukan hitungan yang valid. */
+const parseCalc = (src) => {
+  const tok = src.match(/[@\w.]+|\S/g) ?? [];
+  let i = 0;
+  const atom = () => {
+    const t = tok[i++] ?? "";
+    if (t === "-") {
+      const v = atom();
+      return (s) => -v(s);
+    }
+    if (t === "(") {
+      const v = sum();
+      if (tok[i++] !== ")") throw new SyntaxError();
+      return v;
+    }
+    if (!/^[@\w.]+$/.test(t)) throw new SyntaxError();
+    return /^\d+(\.\d+)?$/.test(t) ? () => Number(t) : (s) => toNum(getPath(s, t), t);
+  };
+  const chain = (next, ops) => () => {
+    let left = next();
+    while (Object.hasOwn(ops, tok[i] ?? "")) {
+      const [op, a, b] = [ops[tok[i++]], left, next()];
+      left = (s) => op(a(s), b(s));
+    }
+    return left;
+  };
+  const sum = chain(chain(atom, MUL_OPS), ADD_OPS);
+  try {
+    const run = sum();
+    return i === tok.length ? (s) => Number(run(s).toFixed(10)) : null; // toFixed: 0.1 + 0.2 = 0.3
+  } catch {
+    return null;
+  }
+};
+
+const VAR_RE = /\{\{([^{}|]+)((?:\|\s*\w+(?::[^|}]*)?\s*)*)\}\}/g;
 
 const renderVars = (tpl, scope) =>
-  tpl.replace(VAR_RE, (_, path, filters) => {
-    let v = getPath(scope, path);
+  tpl.replace(VAR_RE, (raw, inner, filters) => {
+    const path = inner.trim();
+    const calc = /^[@\w.]+$/.test(path) ? (s) => getPath(s, path) : parseCalc(path);
+    if (!calc) return raw; // bukan variabel / hitungan: biarkan apa adanya
+    let v = calc(scope);
     for (const f of filters.split("|").slice(1)) {
       const [, name, arg] = f.trimStart().match(/^(\w+)\s*(?::([\s\S]*))?$/) ?? []; // arg tidak di-trim: "join: - "
       if (FILTERS[name]) v = FILTERS[name](v, arg);
@@ -142,24 +201,25 @@ export const render = (tpl, vars) => {
 
 const cap = (s) => (s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}\n…(dipotong)` : s);
 
+const compare = (a, op, b) => {
+  const [x, y] = [Number(a), Number(b)];
+  const numeric = a !== "" && b !== "" && !Number.isNaN(x) && !Number.isNaN(y);
+  switch (op) {
+    case "==": return a === b;
+    case "!=": return a !== b;
+    case "contains": return a.toLowerCase().includes(b.toLowerCase());
+    case ">": return numeric && x > y;
+    case "<": return numeric && x < y;
+    case ">=": return numeric && x >= y;
+    case "<=": return numeric && x <= y;
+  }
+};
+
 // Kondisi: "{{res.ok}}", "!{{res.ok}}", atau perbandingan "{{res.status}} == 200" (==, !=, >, <, >=, <=, contains)
 export const evalCond = (cond, vars) => {
   const raw = String(cond ?? "").trim();
   const cmp = raw.match(/^(.*?)\s+(==|!=|>=|<=|>|<|contains)\s+(.*)$/);
-  if (cmp) {
-    const [a, b] = [render(cmp[1], vars).trim(), render(cmp[3], vars).trim()];
-    const [x, y] = [Number(a), Number(b)];
-    const numeric = a !== "" && b !== "" && !Number.isNaN(x) && !Number.isNaN(y);
-    switch (cmp[2]) {
-      case "==": return a === b;
-      case "!=": return a !== b;
-      case "contains": return a.toLowerCase().includes(b.toLowerCase());
-      case ">": return numeric && x > y;
-      case "<": return numeric && x < y;
-      case ">=": return numeric && x >= y;
-      case "<=": return numeric && x <= y;
-    }
-  }
+  if (cmp) return compare(render(cmp[1], vars).trim(), cmp[2], render(cmp[3], vars).trim());
   const negate = raw.startsWith("!");
   const ok = truthy(render(negate ? raw.slice(1) : raw, vars));
   return negate ? !ok : ok;
@@ -221,6 +281,37 @@ const httpStep = async (step, vars) => {
   return { status: res.status, ok: res.status >= 200 && res.status < 300, data: res.data };
 };
 
+// Baris dipecah SEBELUM {{...}} diisi, jadi teks dari user tidak bisa menambah kolom atau filter
+const dbLines = (text, re, example) =>
+  String(text ?? "")
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => l.trim().match(re) ?? fail(`baris "${l.trim().slice(0, 60)}" harus berbentuk ${example}`));
+const fail = (msg) => {
+  throw new Error(msg);
+};
+const dbData = (n) =>
+  dbLines(n.data, /^([a-zA-Z]\w*)\s*=\s*(.*)$/, "kolom = nilai").map(([, col, tpl]) =>
+    AUTO_COLS.includes(col) ? fail(`kolom "${col}" diisi otomatis, pakai nama lain`) : [col, tpl],
+  );
+const dbWhere = (n) =>
+  dbLines(n.where, /^([a-zA-Z]\w*)\s*(==?|!=|>=|<=|>|<|contains\b)\s*(.*)$/, "kolom == nilai").map(([, col, op, tpl]) => [col, op === "=" ? "==" : op, tpl]);
+
+const dbStep = (n, vars) => {
+  const op = n.op || "insert";
+  const data = dbData(n);
+  const where = dbWhere(n).map(([col, cmp, tpl]) => [col, cmp, render(tpl, vars).trim()]);
+  // Variabel kosong di filter bisa kena semua baris: tolak untuk operasi yang mengubah data
+  if (["update", "delete"].includes(op) && where.some(([, , v]) => v === "")) fail(`Database: nilai filter ${op} kosong, dibatalkan`);
+  return runDb({
+    op,
+    table: n.table,
+    limit: Math.min(Math.max(Number.parseInt(n.limit, 10) || 50, 1), MAX_EACH),
+    match: (row) => where.every(([col, cmp, v]) => (row[col] === undefined ? cmp === "!=" : compare(toStr(row[col]), cmp, v))),
+    set: (row) => Object.fromEntries(data.map(([col, tpl]) => [col, render(tpl, { ...vars, row }).trim()])),
+  });
+};
+
 /**
  * Jalankan flow (graph). Cabang yang punya beberapa garis keluar dijalankan berurutan.
  * @param {{nodes: object[], edges: object[]}|object[]} graph
@@ -262,6 +353,9 @@ export const runFlow = async (graph, vars, io, trace = []) => {
       }
       case "set":
         vars[n.name] = render(n.value, vars);
+        break;
+      case "db":
+        vars[n.save_as || "db"] = await dbStep(n, vars);
         break;
       case "if":
         port = evalCond(n.cond, vars) ? "true" : "false";
@@ -333,6 +427,16 @@ const isJson = (s) => {
   }
 };
 
+const headersOk = (tpl) => {
+  let text;
+  try {
+    text = render(tpl, {});
+  } catch {
+    return true; // hitungan dengan variabel kosong (misal bagi 0): baru bisa dicek saat jalan
+  }
+  return isJson(text);
+};
+
 const RESERVED = ["args", "argv", "nomor", "sender", "nama", "trigger", "body", "query", "headers", "method", "now"];
 const varNameError = (name) =>
   !/^\w{1,64}$/.test(name ?? "")
@@ -350,13 +454,24 @@ const validateNode = (s, kind) => {
   if (s.type === "if" && !String(s.cond ?? "").trim()) return `${n}: kondisi wajib diisi`;
   if (s.type === "code" && !String(s.code ?? "").trim()) return `${n}: kode wajib diisi`;
   if (s.type === "set" && varNameError(s.name)) return `${n}: ${varNameError(s.name)}`;
-  if (["http", "code"].includes(s.type) && s.save_as && varNameError(s.save_as)) return `${n}: ${varNameError(s.save_as)}`;
+  if (["http", "code", "db"].includes(s.type) && s.save_as && varNameError(s.save_as)) return `${n}: ${varNameError(s.save_as)}`;
   if (s.type === "image" && !/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL gambar harus http/https`;
   if (s.type === "http") {
     if (!/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL harus http/https`;
     if (s.method && !METHODS.includes(s.method)) return `${n}: method tidak valid`;
     // Header boleh berisi {{var}}; cek JSON-nya dengan variabel kosong
-    if (s.headers?.trim() && !isJson(render(s.headers, {}))) return `${n}: headers harus JSON`;
+    if (s.headers?.trim() && !headersOk(s.headers)) return `${n}: headers harus JSON`;
+  }
+  if (s.type === "db") {
+    const op = s.op || "insert";
+    if (!DB_OPS.includes(op)) return `${n}: operasi tidak valid`;
+    if (!TABLE_RE.test(s.table ?? "")) return `${n}: nama tabel wajib diisi, hanya huruf/angka/_ (maks 32)`;
+    try {
+      if (!dbData(s).length && ["insert", "update"].includes(op)) return `${n}: Data wajib diisi`;
+      if (!dbWhere(s).length && ["update", "delete"].includes(op)) return `${n}: Filter wajib diisi untuk ${op}`;
+    } catch (e) {
+      return `${n}: ${e.message}`;
+    }
   }
   if (s.type === "respond" && s.status && !/^(\d{3}|\{\{.+\}\})$/.test(String(s.status).trim())) return `${n}: status harus angka 3 digit`;
   // Webhook & jadwal tidak punya chat pengirim: tujuan wajib ditulis, reaksi tidak bisa
@@ -368,7 +483,7 @@ const validateNode = (s, kind) => {
   return null;
 };
 
-const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to"];
+const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to", "op", "table", "data", "where", "limit"];
 const PORTS = ["out", "true", "false"];
 
 /** Validasi & bersihkan graph dari editor. Mengembalikan { error } atau { graph }. */

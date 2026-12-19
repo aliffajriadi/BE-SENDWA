@@ -31,6 +31,20 @@ assert.equal(toJid("0812-3456-789"), "6281234567 89".replace(" ", "") + "@s.what
 assert.equal(toJid("120363@g.us"), "120363@g.us");
 assert.throws(() => toJid("abc"));
 
+// ── Hitungan ──
+const n = { harga: "15000", qty: 3, x: 2, res: { data: { total: 7 } }, nama: "Alif" };
+for (const [tpl, want] of [
+  ["{{harga * qty + 1000}}", "46000"], ["{{harga x qty}}", "45000"], ["{{x x x}}", "4"], ["{{(1 + 2) * -x}}", "-6"],
+  ["{{10 - 2 - 3}}", "5"], ["{{res.data.total % 4}}", "3"], ["{{0.1 + 0.2}}", "0.3"], ["{{kosong + 1}}", "1"], ["{{harga * 2 | rupiah}}", "Rp30.000"],
+  ["{{nama lengkap}} {{1 +}}", "{{nama lengkap}} {{1 +}}"], // bukan hitungan: tidak diubah
+]) assert.equal(render(tpl, n), want, tpl);
+assert.throws(() => render("{{nama + 1}}", n), /bukan angka/);
+assert.throws(() => render("{{1 / kosong}}", n), /dibagi 0/);
+assert.equal(evalCond("{{qty * 2}} > 5", n), true);
+const hdr = (headers) => customCommandFields({ trigger: "a", steps: { nodes: [{ id: "t", type: "trigger" }, { id: "h", type: "http", url: "https://x.id", headers }], edges: [] } }).error;
+assert.equal(hdr('{"a": "{{10 / n}}", "b": "{{#each l}}x{{/each}}"}'), undefined);
+assert.match(hdr("ngawur"), /JSON/);
+
 // ── Node code + webhook validation ──
 const codeFlow = { nodes: [{ id: "t", type: "trigger" }, { id: "c", type: "code", code: "console.log('n', vars.n); return { dbl: vars.n * 2 }" }, { id: "r", type: "reply", text: "{{out.dbl}}" }], edges: [{ from: "t", to: "c" }, { from: "c", to: "r" }] };
 const logs = []; out.length = 0;

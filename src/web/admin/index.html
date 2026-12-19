@@ -23,6 +23,7 @@
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-logo" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 13.9c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .3-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.2-1.6-1.2-3s.8-2.1 1-2.4c.3-.3.6-.4.8-.4h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.2.2-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.2 1.4 2.5 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.3.7-.2l2 1c.3.1.5.2.6.3.1.2.1.8-.2 1.5Z"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
     <symbol id="i-book" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5Zm0 14V5M8 7h7M8 11h5"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
     <symbol id="i-users" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></symbol>
@@ -84,6 +85,7 @@
         <button class="nav-item" data-view="projects"><svg><use href="#i-box"/></svg><span>Projects</span></button>
         <button class="nav-item" data-view="verifications"><svg><use href="#i-shield"/></svg><span>Verifikasi WA</span></button>
         <button class="nav-item" data-view="custom"><svg><use href="#i-bolt"/></svg><span>Command</span></button>
+        <button class="nav-item" data-view="tables"><svg><use href="#i-db"/></svg><span>Tabel</span></button>
         <button class="nav-item" data-view="docs"><svg><use href="#i-book"/></svg><span>Docs API</span></button>
       </nav>
       <div class="sidebar-foot">
@@ -281,6 +283,24 @@
         <p class="muted docs-foot">API verifikasi nomor WhatsApp punya dokumentasi sendiri di <a href="/docs" target="_blank" rel="noopener">/docs →</a></p>
       </section>
 
+      <!-- Tabel: isi database mini untuk node Database -->
+      <section class="view" data-view="tables" hidden>
+        <div class="toolbar">
+          <select class="select" id="tbSelect" aria-label="Pilih tabel"></select>
+          <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="tbSearch" placeholder="Cari di tabel ini…" /></label>
+          <button class="btn btn-ghost" id="tbNew">Tabel baru</button>
+          <button class="btn btn-primary" id="tbAdd"><svg><use href="#i-plus"/></svg>Tambah baris</button>
+        </div>
+        <div class="panel panel-flush">
+          <div class="table-wrap">
+            <table class="table"><thead id="tbHead"></thead><tbody id="tbBody"></tbody></table>
+          </div>
+          <div class="empty" id="tbEmpty" hidden></div>
+          <div class="table-foot muted tb-foot"><span id="tbCount"></span><button type="button" class="link-btn danger-text" id="tbDrop">Hapus tabel ini</button></div>
+        </div>
+        <p class="muted cc-hint">Relasi: beri nama kolom <code>namatabel_id</code>, misalnya <code>kategori_id</code> untuk menunjuk ke tabel <code>kategori</code>. Di command, datanya langsung bisa dipakai: <code>{{#each db.rows}}{{ket}} ({{kategori.nama}}){{/each}}</code>.</p>
+      </section>
+
       <!-- Custom command: editor flow layar penuh -->
       <section class="view" data-view="ccedit" hidden>
         <form id="ccForm" class="fx" novalidate>
@@ -314,6 +334,7 @@
                 <button type="button" class="fx-pal t-code" draggable="true" data-add="code" title="Code (JavaScript)"><span class="fx-pal-ico">💻</span><span>Code</span></button>
                 <button type="button" class="fx-pal t-if" draggable="true" data-add="if" title="Kondisi IF"><span class="fx-pal-ico">🔀</span><span>Kondisi IF</span></button>
                 <button type="button" class="fx-pal t-set" draggable="true" data-add="set" title="Set variabel"><span class="fx-pal-ico">📝</span><span>Set variabel</span></button>
+                <button type="button" class="fx-pal t-db" draggable="true" data-add="db" title="Database"><span class="fx-pal-ico">🗄️</span><span>Database</span></button>
                 <button type="button" class="fx-pal t-image" draggable="true" data-add="image" title="Gambar"><span class="fx-pal-ico">🖼️</span><span>Gambar</span></button>
                 <button type="button" class="fx-pal t-react" draggable="true" data-add="react" title="Reaksi"><span class="fx-pal-ico">😀</span><span>Reaksi</span></button>
                 <button type="button" class="fx-pal t-respond" draggable="true" data-add="respond" title="Respon webhook"><span class="fx-pal-ico">↩️</span><span>Respon webhook</span></button>
@@ -398,7 +419,7 @@
             <div class="fx-test" id="ccTest" hidden>
               <div class="fx-drawer-head">
                 <h2>▶ Tes command</h2>
-                <span class="muted cc-hint hide-sm">API sungguhan akan dipanggil</span>
+                <span class="muted cc-hint hide-sm">API &amp; database sungguhan akan dipakai</span>
                 <button type="button" class="icon-btn" id="ccTestClose" title="Tutup" aria-label="Tutup">✕</button>
               </div>
               <div class="chat" id="ccChat"></div>
@@ -559,6 +580,24 @@
         <button type="button" class="btn btn-ghost" id="vrSimulate" hidden><svg><use href="#i-check"/></svg>Simulasi berhasil</button>
         <a class="btn btn-ghost" id="vrShare" target="_blank" rel="noopener" hidden><svg><use href="#i-send"/></svg>Kirim ke user</a>
         <a class="btn btn-primary" id="vrOpen" target="_blank" rel="noopener">Buka halaman</a>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="rowModal" class="modal">
+    <form method="dialog" id="rowForm" class="modal-card">
+      <div class="modal-head">
+        <h2 id="rowModalTitle"></h2>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="stack">
+        <label class="field" id="rowTableBox"><span>Nama tabel</span><input id="rowTable" class="mono" placeholder="kategori" maxlength="32" autocomplete="off" /></label>
+        <div class="stack" id="rowFields"></div>
+        <div><button type="button" class="btn btn-ghost btn-sm" id="rowAddCol">＋ Tambah kolom</button></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close>Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
       </div>
     </form>
   </dialog>

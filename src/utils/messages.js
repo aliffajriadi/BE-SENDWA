@@ -128,6 +128,8 @@ const menu = `
 │   ❯ Lihat daftar semua fitur
 ├─ 👤 *.me*
 │   ❯ Lihat profil kamu
+├─ 👥 *!grub*
+│   ❯ Cek ID, total member & info grup (kirim di dalam grup)
 ├─ 💰 *.topup*
 │   ❯ Top up Saldo Kamu
 ├─ 💰 *.beli*

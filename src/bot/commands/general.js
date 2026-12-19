@@ -2,6 +2,7 @@ import { kataKotor, simpleReplies, menu, daftar } from "../../utils/messages.js"
 import { daftarFunc } from "../../features/account/daftar.js";
 import { daftarHosting } from "../../features/account/daftar-hosting.js";
 import { cekServer } from "../../features/tools/cek-server.js";
+import { groupInfo, isGroupInfo } from "../../features/tools/group-info.js";
 import { sendPesan } from "../../features/integrations/discord.js";
 import { withReaction } from "./helpers.js";
 
@@ -37,6 +38,13 @@ export default [
     name: "simple-reply",
     match: (ctx) => !!simpleReplies[ctx.pesan],
     run: (ctx) => ctx.sock.sendMessage(ctx.sender, { text: simpleReplies[ctx.pesan] }),
+  },
+  {
+    // Sebelum announce-discord, supaya di grup pengumuman tidak ikut diteruskan ke Discord
+    name: "grub",
+    match: (ctx) => isGroupInfo(ctx.text),
+    error: "Gagal mengambil info grup",
+    run: groupInfo,
   },
   {
     name: "announce-discord",
