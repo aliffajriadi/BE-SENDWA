@@ -85,6 +85,28 @@ try {
   assert.deepEqual(rank.rows.map((r) => [r.nomor, r.nama, r.total]), [["6281", "N6281", 2], ["6282", "N99@l", 1]]);
   assert.equal(rank.count, 2);
   assert.equal((await db({ op: "select", table: "chat", where: "waktu < {{now.unix - 3600}}" }, { now: nowVars() })).count, 0);
+
+  // Custom command dipanggil "!trigger"; "!custom trigger" tetap jalan
+  await prisma.$executeRawUnsafe("CREATE TABLE users (nomor TEXT UNIQUE, name TEXT, token INT, saldo INT DEFAULT 0, free_event BOOLEAN DEFAULT 1)");
+  const halo = customCommandFields({ trigger: "!Halo {siapa}", steps: { nodes: [{ id: "t", type: "trigger" }, { id: "r", type: "reply", text: "hai {{siapa}}" }], edges: [{ from: "t", to: "r" }] } });
+  assert.equal(halo.data.trigger, "halo");
+  await prisma.customCommand.create({ data: { id: "c2", ...halo.data, updatedAt: new Date() } });
+  await prisma.customCommand.delete({ where: { id: "c1" } }); // trigger grup di atas jangan ikut membalas
+  const chat = async (jid, text) => {
+    sent.length = 0;
+    const key = { id: `p${++n}`, remoteJid: jid, participant: jid.endsWith("@g.us") ? `62${n}@s.whatsapp.net` : undefined };
+    await handleMessage(sock, { type: "notify", messages: [{ key, message: { conversation: text } }] });
+    return sent.map(([, t]) => t);
+  };
+  assert.deepEqual(await chat("6291@s.whatsapp.net", "!halo Budi Santoso"), ["hai Budi Santoso"]);
+  assert.deepEqual(await chat("6292@s.whatsapp.net", "!custom halo Ani"), ["hai Ani"]);
+  assert.deepEqual(await chat("9@g.us", "!HALO grup"), ["hai grup"]);
+  assert.deepEqual(await chat("6293@s.whatsapp.net", "!halo"), ["Cara pakai: !halo <siapa>"]);
+  assert.match((await chat("6294@s.whatsapp.net", "!custom"))[0], /• !halo/);
+  assert.deepEqual(await chat("9@g.us", "!nope"), []); // bukan command: diam
+  assert.match((await chat("6295@s.whatsapp.net", "!custom nope"))[0], /tidak ditemukan/);
+  assert.match((await chat("8@g.us", "!grub")).join(), /info grup/); // command bawaan menang (sock tiruan tanpa groupMetadata → pesan gagal)
+  assert.match(customCommandFields({ trigger: "grub", steps: halo.data.steps && JSON.parse(halo.data.steps) }).error, /bawaan/);
   console.log("ok (database)");
 } finally {
   await prisma.$disconnect();

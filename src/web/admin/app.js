@@ -92,7 +92,7 @@ const VIEWS = {
   projects: { title: "Projects", subtitle: "Aplikasi client yang memakai verifikasi WhatsApp" },
   docs: { title: "Dokumentasi API", subtitle: "Endpoint untuk kirim pesan WhatsApp dari website atau aplikasi lain" },
   ccedit: { title: "Command baru", subtitle: "Atur format, flow, lalu coba langsung sebelum disimpan", nav: "custom" },
-  custom: { title: "Custom Command", subtitle: "Dipanggil dengan !custom <command>: balas teks, hit API, kirim gambar, tanpa ubah kode" },
+  custom: { title: "Custom Command", subtitle: "Dipanggil dengan !<command> (atau !custom <command>): balas teks, hit API, kirim gambar, tanpa ubah kode" },
   tables: { title: "Tabel", subtitle: "Data yang dipakai node Database di custom command" },
   verifications: { title: "Verifikasi WA", subtitle: "User mengirim @… VERF-XXXXXX ke bot, lalu webhook dikirim ke project (100 terakhir)" },
 };
@@ -967,7 +967,7 @@ function renderCustom() {
       if (nodes.length > 6) chips.push(`<span class="flow-chip">+${nodes.length - 6}</span>`);
       return `<button class="panel cc-card ${c.active ? "" : "inactive"}" data-edit-cc="${esc(c.id)}">
         <div class="cc-card-head">
-          <code class="cc-sig">${KIND_ICON[c.kind] ? `${KIND_ICON[c.kind]} ${esc(c.trigger)}` : `!custom ${esc(signature(c))}`}</code>
+          <code class="cc-sig">${KIND_ICON[c.kind] ? `${KIND_ICON[c.kind]} ${esc(c.trigger)}` : `!${esc(signature(c))}`}</code>
           <span class="cc-badges">${c.kind === "webhook" ? '<span class="badge badge-blue">Webhook</span>' : c.kind === "schedule" ? '<span class="badge badge-amber">Jadwal</span>' : c.kind === "group" ? '<span class="badge badge-green">Pesan grup</span>' : ""}${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
           ${c.owner_only ? '<span class="badge badge-amber">Owner</span>' : ""}</span>
         </div>
@@ -1002,7 +1002,7 @@ const incomplete = (type, d) => Boolean(nodeProblem(type, d));
 
 const nodeSummary = (type, d) =>
   ({
-    trigger: { webhook: `🪝 webhook ${triggerWord()}`, schedule: `⏰ ${$("#ccCron").value.trim() || "jadwal belum diisi"}`, group: "👥 setiap pesan grup" }[ccKind] ?? `!custom ${triggerWord()}`,
+    trigger: { webhook: `🪝 webhook ${triggerWord()}`, schedule: `⏰ ${$("#ccCron").value.trim() || "jadwal belum diisi"}`, group: "👥 setiap pesan grup" }[ccKind] ?? `!${triggerWord()}`,
     http: `${d.method || "GET"} ${d.url || "…"}`,
     code: String(d.code ?? "").split("\n").find((l) => l.trim() && !l.trim().startsWith("//")),
     respond: `${d.status || 200} ${d.body ?? ""}`,
@@ -1274,10 +1274,10 @@ function renderParams() {
   const params = draftParams();
   $("#ccParams").hidden = ccKind !== "chat";
   $("#ccParams").innerHTML = params.length
-    ? `<span class="muted">Contoh pesan user:</span> <code>!custom ${esc(triggerWord())} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
+    ? `<span class="muted">Contoh pesan user:</span> <code>!${esc(triggerWord())} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
        <span class="muted">· parameter terakhir mengambil sisa teks</span>`
     : `<span class="muted">Tanpa parameter. Tambahkan misalnya <code>{id}</code> setelah nama command di bar atas.</span>`;
-  $("#ccTestPrefix").textContent = ccKind === "group" ? "👥 Tester:" : `!custom ${triggerWord()}`;
+  $("#ccTestPrefix").textContent = ccKind === "group" ? "👥 Tester:" : `!${triggerWord()}`;
   $$("#ccCanvas .t-trigger .fx-sum").forEach((el) => (el.textContent = nodeSummary("trigger", {})));
   renderVars();
 }
@@ -1308,7 +1308,7 @@ function openCcEditor(c) {
   $("#ccTest").hidden = true;
   hidePops();
   ccOpen = true;
-  VIEWS.ccedit.title = c ? `!custom ${c.trigger}` : "Command baru";
+  VIEWS.ccedit.title = c ? `!${c.trigger}` : "Command baru";
   setView("ccedit");
   if (!df) initCanvas();
   $("#ccAdd").classList.toggle("collapsed", matchMedia("(max-width: 860px)").matches);
@@ -1364,7 +1364,7 @@ function applyKind() {
   $("#ccSchedBox").hidden = ccKind !== "schedule";
   $("#ccGroupBox").hidden = ccKind !== "group";
   $$("#ccTrigPanel .fx-chat-only").forEach((el) => (el.hidden = !chat));
-  $("#ccSigPrefix").textContent = { webhook: "🪝 webhook", schedule: "⏰ jadwal", group: "👥 grup" }[ccKind] ?? "!custom";
+  $("#ccSigPrefix").textContent = { webhook: "🪝 webhook", schedule: "⏰ jadwal", group: "👥 grup" }[ccKind] ?? "!";
   $("#ccTrigger").placeholder = { webhook: "notif-bayar", schedule: "sapa-pagi", group: "log-chat" }[ccKind] ?? "deletetask {id} {alasan}";
   $("#ccHookTest").hidden = hasChat();
   $("#ccTestBody").hidden = !hook;
@@ -1826,7 +1826,7 @@ $("#ccForm").addEventListener("submit", async (e) => {
     applyKind();
     setClean();
     $("#ccDelete").hidden = false;
-    VIEWS.ccedit.title = `!custom ${saved.trigger}`;
+    VIEWS.ccedit.title = `!${saved.trigger}`;
     loadAll({ silent: true });
   } catch (error) {
     toast(error.message, "error");
@@ -1835,7 +1835,7 @@ $("#ccForm").addEventListener("submit", async (e) => {
 
 $("#ccDelete").addEventListener("click", async () => {
   if (!editingCc) return;
-  if (!(await confirmDialog("Hapus command?", `!custom ${editingCc.trigger} akan dihapus dan bot langsung berhenti merespon command ini.`))) return;
+  if (!(await confirmDialog("Hapus command?", `!${editingCc.trigger} akan dihapus dan bot langsung berhenti merespon command ini.`))) return;
   try {
     await api(`/custom-commands/${encodeURIComponent(editingCc.id)}`, { method: "DELETE" });
     toast("Command dihapus");

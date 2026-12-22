@@ -1,5 +1,6 @@
 import {
   PREFIX,
+  LEGACY_PREFIX,
   findCustomCommand,
   listCustomTriggers,
   runCustomCommand,
@@ -8,21 +9,24 @@ import { paid } from "./helpers.js";
 
 const listText = (list) =>
   list.length
-    ? `*Custom command*\n\n${list.map((c) => `• ${PREFIX} ${c.trigger}${c.description ? ` — ${c.description}` : ""}`).join("\n")}`
+    ? `*Custom command*\n\n${list.map((c) => `• ${PREFIX}${c.trigger}${c.description ? ` — ${c.description}` : ""}`).join("\n")}`
     : "Belum ada custom command";
 
 export default [
   {
-    // "!custom <trigger> <argumen>": command yang dibuat dari dashboard admin
+    // "!<trigger> <argumen>" atau cara lama "!custom <trigger> <argumen>": command yang dibuat dari dashboard admin.
+    // Ditaruh paling akhir, jadi command bawaan "!..." (misal !grub) menang.
     name: "custom",
     match: PREFIX,
     error: "Custom command gagal",
     run: async (ctx) => {
-      const [trigger, ...rest] = ctx.args.split(/\s+/);
-      if (!trigger) return ctx.reply(listText(await listCustomTriggers()));
+      const legacy = /^custom(\s|$)/i.test(ctx.args);
+      const [trigger, ...rest] = (legacy ? ctx.args.slice(6).trim() : ctx.args).split(/\s+/);
+      if (!trigger) return legacy && ctx.reply(listText(await listCustomTriggers()));
 
       const cmd = await findCustomCommand(trigger.toLowerCase());
-      if (!cmd) return ctx.reply(`Command *${trigger}* tidak ditemukan. Ketik *${PREFIX}* untuk lihat daftar.`);
+      // "!xxx" yang bukan command tidak dibalas (bisa saja cuma pesan biasa di grup)
+      if (!cmd) return legacy && ctx.reply(`Command *${trigger}* tidak ditemukan. Ketik *${LEGACY_PREFIX}* untuk lihat daftar.`);
       if (cmd.owner_only && !ctx.isOwner) return ctx.reply("Command ini khusus owner");
 
       ctx.args = rest.join(" ");

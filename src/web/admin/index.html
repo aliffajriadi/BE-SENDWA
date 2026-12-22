@@ -264,7 +264,7 @@
         <div class="panel cc-empty" id="ccEmpty" hidden>
           <div class="cc-empty-icon"><svg><use href="#i-bolt"/></svg></div>
           <h3>Belum ada custom command</h3>
-          <p class="muted">Buat command seperti <code>!custom cuaca {kota}</code> yang memanggil API lalu membalas hasilnya ke WhatsApp.</p>
+          <p class="muted">Buat command seperti <code>!cuaca {kota}</code> yang memanggil API lalu membalas hasilnya ke WhatsApp.</p>
           <button class="btn btn-primary" data-new-cc><svg><use href="#i-plus"/></svg>Buat command pertama</button>
         </div>
       </section>
@@ -306,7 +306,7 @@
         <form id="ccForm" class="fx" novalidate>
           <div class="fx-bar">
             <button type="button" class="icon-btn" id="ccBack" title="Kembali ke semua command" aria-label="Kembali">←</button>
-            <div class="cc-signature fx-sig"><span class="mono" id="ccSigPrefix">!custom</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" aria-label="Format command" required /></div>
+            <div class="cc-signature fx-sig"><span class="mono" id="ccSigPrefix">!</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" aria-label="Format command" required /></div>
             <span class="fx-dirty" id="ccDirty" hidden>● <span class="hide-sm">Belum disimpan</span></span>
             <div class="fx-bar-actions">
               <label class="switch hide-sm" title="Command aktif di bot"><input type="checkbox" id="ccActive" checked /><span class="switch-track"></span><span>Aktif</span></label>
@@ -404,7 +404,7 @@
                   <div class="cc-params" id="ccParams"></div>
                   <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
                   <label class="field fx-chat-only"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>
-                    <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !custom deletetask <id> <alasan>"></textarea></label>
+                    <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !deletetask <id> <alasan>"></textarea></label>
                   <label class="field fx-chat-only"><span>Biaya token <small class="muted">(0 = gratis)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
                   <label class="switch fx-chat-only"><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
                 </div>
@@ -430,7 +430,7 @@
                 <button type="button" class="btn btn-primary" id="ccHookRun">▶ Jalankan</button>
               </div>
               <div class="chat-input" id="ccChatInput">
-                <span class="mono muted" id="ccTestPrefix">!custom …</span>
+                <span class="mono muted" id="ccTestPrefix">!…</span>
                 <input id="ccTestArgs" placeholder="argumen, mis. 12 salah input" autocomplete="off" />
                 <button type="button" class="btn btn-primary" id="ccTestBtn" aria-label="Kirim"><svg><use href="#i-send"/></svg></button>
               </div>

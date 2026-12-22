@@ -1,4 +1,4 @@
-/** "!grub" / "!grup": satu-satunya command selain !custom yang direspon di grup (lihat handler.js). */
+/** "!grub" / "!grup": command bawaan yang juga jalan di grup (lihat handler.js). */
 export const isGroupInfo = (text) => /^!gru[bp]$/i.test(text.trim());
 
 const yesNo = (v) => (v ? "Ya" : "Tidak");

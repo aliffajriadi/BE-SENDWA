@@ -9,7 +9,7 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  * Custom command: flow bot yang dibuat dari dashboard admin.
  *
  * Jenis trigger (kolom `kind`):
- *   chat     "!custom <trigger> <argumen>" — DB hanya dicek untuk pesan berawalan !custom.
+ *   chat     "!<trigger> <argumen>" (atau cara lama "!custom <trigger> <argumen>") — DB hanya dicek untuk pesan berawalan "!".
  *            Format "deletetask {id} {alasan}" → {{id}}, {{alasan}} (parameter terakhir ambil sisa teks).
  *   webhook  POST/GET /api/hook/<hook_token> → {{body.x}}, {{query.x}}, {{headers.x}}, {{method}}.
  *   schedule jadwal cron WIB di kolom `schedule` (lihat cron.js) → {{now.jam}}, {{now.tanggal}}, {{now.hari}}.
@@ -49,7 +49,10 @@ const MAX_EACH = 100; // batas item per loop {{#each}}
 const MAX_TEXT = 4000; // pesan WA dipotong di sini
 const MAX_FIELD = 20000;
 
-export const PREFIX = "!custom";
+export const PREFIX = "!";
+export const LEGACY_PREFIX = "!custom"; // cara lama, tetap jalan; "!custom" saja = daftar command
+// Nama yang sudah dipakai command bawaan "!..." (lihat bot/commands)
+const BUILTIN_TRIGGERS = ["custom", "grub", "grup"];
 
 /** Ambil custom command chat aktif berdasarkan trigger (null kalau tidak ada). */
 export const findCustomCommand = async (trigger) => {
@@ -378,7 +381,7 @@ export const runFlow = async (graph, vars, io, trace = []) => {
 const paramList = (cmd) => (cmd.params ? cmd.params.split(" ") : []);
 
 export const usageText = (cmd) =>
-  cmd.usage || `Cara pakai: ${[PREFIX, cmd.trigger, ...paramList(cmd).map((p) => `<${p}>`)].join(" ")}`;
+  cmd.usage || `Cara pakai: ${[PREFIX + cmd.trigger, ...paramList(cmd).map((p) => `<${p}>`)].join(" ")}`;
 
 /**
  * Siapkan variabel awal dari argumen user.
@@ -525,12 +528,13 @@ const cleanGraph = (input, kind) => {
 export const customCommandFields = (body) => {
   const kind = body.kind ?? "chat";
   if (!KINDS.includes(kind)) return { error: "Jenis trigger tidak valid" };
-  // Format: "deletetask {id} {alasan}" (awalan !custom boleh ikut diketik)
+  // Format: "deletetask {id} {alasan}" (awalan "!" / "!custom" boleh ikut diketik)
   const [trigger = "", ...rest] = String(body.trigger ?? "")
     .trim()
-    .replace(/^!custom\s+/i, "")
+    .replace(/^!(custom\s+)?/i, "")
     .split(/\s+/);
   if (!/^[^\s{}]{1,64}$/.test(trigger)) return { error: "Nama command wajib diisi, satu kata (maks 64 karakter)" };
+  if (kind === "chat" && BUILTIN_TRIGGERS.includes(trigger.toLowerCase())) return { error: `!${trigger.toLowerCase()} sudah dipakai command bawaan, pakai nama lain` };
   const params = [];
   for (const tok of kind === "chat" ? rest : []) {
     const name = tok.match(/^\{(\w+)\}$/)?.[1];
