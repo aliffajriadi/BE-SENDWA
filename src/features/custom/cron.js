@@ -61,6 +61,7 @@ export const nowVars = (date = new Date()) => {
   const pad = (n) => String(n).padStart(2, "0");
   return {
     iso: date.toISOString(),
+    unix: Math.floor(date.getTime() / 1000), // detik, untuk filter waktu: waktu >= {{now.unix - 3600}}
     tanggal: `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`,
     jam: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`,
     hari: HARI[d.getUTCDay()],

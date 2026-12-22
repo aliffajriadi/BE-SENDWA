@@ -9,8 +9,10 @@ const { default: prisma } = await import("../../config/db.js");
 const { runFlow, render, customCommandFields } = await import("./custom-command.js");
 const { listTables, rowError } = await import("./mini-db.js");
 try {
-  const sql = fs.readFileSync(new URL("../../../prisma/migrations/20261219000000_custom_row/migration.sql", import.meta.url), "utf8");
-  for (const s of sql.split(";").filter((s) => s.trim())) await prisma.$executeRawUnsafe(s);
+  for (const m of ["20261212000000_custom_command", "20261214000000_custom_webhook", "20261215000000_custom_schedule", "20261219000000_custom_row"]) {
+    const sql = fs.readFileSync(new URL(`../../../prisma/migrations/${m}/migration.sql`, import.meta.url), "utf8");
+    for (const s of sql.split(";").filter((s) => s.trim())) await prisma.$executeRawUnsafe(s);
+  }
 
   const flow = (n) => ({ nodes: [{ id: "t", type: "trigger" }, { id: "d", type: "db", table: "kas", ...n }], edges: [{ from: "t", to: "d" }] });
   const db = async (n, vars = {}) => (await runFlow(flow(n), vars, {})).db;
@@ -57,6 +59,32 @@ try {
   assert.match(check({ op: "insert", data: "id = 1" }), /id/);
   assert.match(check({ op: "insert", data: "ngawur" }), /ngawur/);
   assert.match(check({ op: "select", table: "a b" }), /tabel/);
+  assert.match(check({ op: "select", group_by: "a b" }), /Kelompokkan/);
+
+  // Trigger "Pesan grup" lewat pipeline pesan → log ke tabel → ranking per nomor (group_by)
+  const { handleMessage } = await import("../../bot/handler.js");
+  const { nowVars } = await import("./cron.js");
+  const logFlow = customCommandFields({ kind: "group", trigger: "log", steps: { nodes: [
+    { id: "t", type: "trigger" }, { id: "d", type: "db", op: "insert", table: "chat", data: "grup = {{grup}}\nnomor = {{nomor}}\nnama = {{nama}}\npesan = {{pesan}}\nwaktu = {{now.unix}}" },
+    { id: "i", type: "if", cond: "{{pesan}} == ping" }, { id: "r", type: "reply", text: "pong {{nama}}" }, { id: "e", type: "react", emoji: "👀" },
+  ], edges: [{ from: "t", to: "d" }, { from: "d", to: "i" }, { from: "i", to: "r", port: "true" }, { from: "i", to: "e", port: "false" }] } });
+  assert.equal(logFlow.error, undefined);
+  await prisma.customCommand.create({ data: { id: "c1", ...logFlow.data, updatedAt: new Date() } });
+  const sent = [];
+  const sock = { user: { id: "628999:1@s.whatsapp.net" }, sendMessage: async (to, c) => sent.push([to, c.text ?? c.react?.text]) };
+  let n = 0;
+  const say = (grup, who, text, alt) =>
+    handleMessage(sock, { type: "notify", messages: [{ key: { id: `g${++n}`, remoteJid: grup, participant: who, participantAlt: alt }, pushName: `N${who.slice(0, 4)}`, message: { conversation: text } }] });
+  await say("1@g.us", "6281@s.whatsapp.net", "halo");
+  await say("1@g.us", "6281@s.whatsapp.net", "ping");
+  await say("1@g.us", "99@lid", "hai", "6282@s.whatsapp.net"); // LID → nomor asli dari participantAlt
+  await say("2@g.us", "6283@s.whatsapp.net", "grup lain");
+  await new Promise((r) => setTimeout(r, 300)); // trigger grup jalan di belakang
+  assert.deepEqual(sent.map(String).sort(), ["1@g.us,pong N6281", "1@g.us,👀", "1@g.us,👀", "2@g.us,👀"]);
+  const rank = await db({ op: "select", table: "chat", where: "grup = 1@g.us\nwaktu >= {{now.unix - 3600}}", group_by: "nomor" }, { now: nowVars() });
+  assert.deepEqual(rank.rows.map((r) => [r.nomor, r.nama, r.total]), [["6281", "N6281", 2], ["6282", "N99@l", 1]]);
+  assert.equal(rank.count, 2);
+  assert.equal((await db({ op: "select", table: "chat", where: "waktu < {{now.unix - 3600}}" }, { now: nowVars() })).count, 0);
   console.log("ok (database)");
 } finally {
   await prisma.$disconnect();

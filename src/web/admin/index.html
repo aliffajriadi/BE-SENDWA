@@ -366,6 +366,7 @@
                       <button type="button" data-kind="chat">💬 Pesan WA</button>
                       <button type="button" data-kind="webhook">🪝 Webhook</button>
                       <button type="button" data-kind="schedule">⏰ Jadwal</button>
+                      <button type="button" data-kind="group">👥 Pesan grup</button>
                     </div>
                   </div>
                   <div class="stack fx-hook" id="ccHookBox" hidden>
@@ -399,6 +400,7 @@
                     <p class="cc-hint fx-next" id="ccCronNext"></p>
                     <p class="muted cc-hint">Jadwal yang terlewat saat bot mati/offline tidak disusulkan. Waktu: <code>{{now.jam}}</code> <code>{{now.tanggal}}</code> <code>{{now.hari}}</code>.</p>
                   </div>
+                  <p class="muted cc-hint fx-hook" id="ccGroupBox" hidden>Jalan untuk <b>setiap pesan</b> di semua grup yang ada bot-nya, termasuk pesan biasa. Khusus satu grup: tambahkan node IF <code>{{grup}} == 1203…@g.us</code> (ID grup dari <code>!grub</code>). Balasan tanpa "Kirim ke" masuk ke grup itu. Untuk rekap, simpan pesan dengan node Database lalu baca dari command Jadwal.</p>
                   <div class="cc-params" id="ccParams"></div>
                   <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
                   <label class="field fx-chat-only"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>

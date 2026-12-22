@@ -38,6 +38,17 @@ const withRelations = async (rows) => {
   return rows;
 };
 
+/** Satu baris per nilai kolom (isi baris terbaru di kelompok itu) + total, terbanyak dulu. Baris tanpa kolom itu dilewati. */
+const group = (rows, col) => {
+  const groups = new Map();
+  for (const r of rows) {
+    if (r[col] === undefined) continue;
+    const g = groups.get(r[col]) ?? groups.set(r[col], { ...r, total: 0 }).get(r[col]);
+    g.total++;
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
+};
+
 /** Daftar tabel yang punya isi: [{ name, count }] */
 export const listTables = async () =>
   (await prisma.customRow.groupBy({ by: ["table"], _count: true, orderBy: { table: "asc" } })).map((t) => ({ name: t.table, count: t._count }));
@@ -66,7 +77,7 @@ export const runDb = (q) => {
   return result;
 };
 
-const exec = async ({ op, table, limit = 50, match = () => true, set }) => {
+const exec = async ({ op, table, limit = 50, match = () => true, set, groupBy }) => {
   if (op === "insert") {
     if ((await prisma.customRow.count({ where: { table } })) >= MAX_ROWS) throw new Error(`Database: tabel "${table}" penuh (maks ${MAX_ROWS} baris)`);
     return { count: 1, rows: [toRow(await prisma.customRow.create({ data: { table, data: toData(set({})) } }))] };
@@ -78,6 +89,7 @@ const exec = async ({ op, table, limit = 50, match = () => true, set }) => {
     await prisma.$transaction(hit.map(({ id, data }) => prisma.customRow.update({ where: { id }, data: { data } })));
   }
   if (op === "delete") await prisma.customRow.deleteMany({ where: { id: { in: hit.map((r) => r.id) } } });
-  const rows = hit.slice(0, limit).map(toRow);
+  if (groupBy) hit = group(hit.map(toRow), groupBy);
+  const rows = hit.slice(0, limit).map((r) => (groupBy ? r : toRow(r)));
   return { count: hit.length, rows: op === "select" ? await withRelations(rows) : rows };
 };

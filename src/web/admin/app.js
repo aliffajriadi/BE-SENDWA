@@ -894,12 +894,13 @@ const NODE_TYPES = {
       ["data", "Data (satu kolom per baris)", "textarea", "nomor = {{nomor}}\nnominal = {{nominal}}", ["insert", "update"]],
       ["where", "Filter (satu syarat per baris)", "textarea", "nomor == {{nomor}}\nnominal > 1000", ["select", "update", "delete"]],
       ["limit", "Maksimal baris (1–100)", "input", "50", ["select"]],
+      ["group_by", "Kelompokkan per kolom (opsional)", "input", "nomor", ["select"]],
       ["save_as", "Simpan hasil ke variabel", "input", "db"],
     ],
-    hint: `Tabel dibuat otomatis dan dipakai bersama semua command. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
+    hint: `Tabel dibuat otomatis dan dipakai bersama semua command. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Kelompokkan <code>nomor</code>: satu baris per nomor + <code>{{total}}</code>, terbanyak dulu (cocok untuk ranking). Waktu: simpan <code>waktu = {{now.unix}}</code>, lalu filter <code>waktu &gt;= {{now.unix - 3600}}</code> = 1 jam terakhir. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
   },
   image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
-  react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: "chat" },
+  react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: ["chat", "group"] },
   respond: {
     icon: "↩️",
     label: "Respon webhook",
@@ -915,8 +916,12 @@ const outPorts = (type) => (type === "if" ? 2 : type === "stop" ? 0 : 1);
 const BASE_VARS = {
   chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]],
   webhook: [["body", "isi request"], ["query", "parameter URL"], ["headers", "header request"], ["method", "GET/POST"]],
-  schedule: [["now.jam", "jam WIB"], ["now.tanggal", "dd/mm/yyyy"], ["now.hari", "Senin…Minggu"]],
+  schedule: [["now.jam", "jam WIB"], ["now.tanggal", "dd/mm/yyyy"], ["now.hari", "Senin…Minggu"], ["now.unix", "detik sekarang"]],
+  group: [["pesan", "isi pesan"], ["nama", "nama pengirim"], ["nomor", "nomor pengirim"], ["grup", "ID grup"], ["tipe", "jenis pesan"], ["now.unix", "detik sekarang"]],
 };
+// Trigger yang punya chat asal: balasan tanpa "Kirim ke" kembali ke chat itu
+const hasChat = () => ["chat", "group"].includes(ccKind);
+const allowedIn = (def) => !def.kind || [].concat(def.kind).includes(ccKind);
 const NEW_FLOW = {
   chat: {
     nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Halo {{nama}} 👋" }],
@@ -929,6 +934,13 @@ const NEW_FLOW = {
   schedule: {
     nodes: [{ id: "t", type: "trigger", x: 40, y: 160 }, { id: "r", type: "reply", x: 310, y: 160, text: "Selamat pagi! Hari ini {{now.hari}}, {{now.tanggal}} ☀️" }],
     edges: [{ from: "t", to: "r", port: "out" }],
+  },
+  group: {
+    nodes: [
+      { id: "t", type: "trigger", x: 40, y: 160 },
+      { id: "d", type: "db", x: 310, y: 160, op: "insert", table: "chat", save_as: "db", data: "grup = {{grup}}\nnomor = {{nomor}}\nnama = {{nama}}\npesan = {{pesan}}\nwaktu = {{now.unix}}" },
+    ],
+    edges: [{ from: "t", to: "d", port: "out" }],
   },
 };
 let ccKind = "chat";
@@ -955,13 +967,13 @@ function renderCustom() {
       if (nodes.length > 6) chips.push(`<span class="flow-chip">+${nodes.length - 6}</span>`);
       return `<button class="panel cc-card ${c.active ? "" : "inactive"}" data-edit-cc="${esc(c.id)}">
         <div class="cc-card-head">
-          <code class="cc-sig">${{ webhook: "🪝 ", schedule: "⏰ " }[c.kind] ? `${{ webhook: "🪝 ", schedule: "⏰ " }[c.kind]}${esc(c.trigger)}` : `!custom ${esc(signature(c))}`}</code>
-          <span class="cc-badges">${c.kind === "webhook" ? '<span class="badge badge-blue">Webhook</span>' : c.kind === "schedule" ? '<span class="badge badge-amber">Jadwal</span>' : ""}${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
+          <code class="cc-sig">${KIND_ICON[c.kind] ? `${KIND_ICON[c.kind]} ${esc(c.trigger)}` : `!custom ${esc(signature(c))}`}</code>
+          <span class="cc-badges">${c.kind === "webhook" ? '<span class="badge badge-blue">Webhook</span>' : c.kind === "schedule" ? '<span class="badge badge-amber">Jadwal</span>' : c.kind === "group" ? '<span class="badge badge-green">Pesan grup</span>' : ""}${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}
           ${c.owner_only ? '<span class="badge badge-amber">Owner</span>' : ""}</span>
         </div>
         <p class="cc-desc ${c.description ? "" : "muted"}">${esc(c.description || "Tanpa deskripsi")}</p>
         <div class="cc-flow">${chips.join("")}</div>
-        <div class="cc-card-foot muted"><span>${c.kind === "webhook" ? "Dipanggil lewat URL" : c.kind === "schedule" ? `<code>${esc(c.schedule ?? "")}</code>` : c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
+        <div class="cc-card-foot muted"><span>${c.kind === "webhook" ? "Dipanggil lewat URL" : c.kind === "schedule" ? `<code>${esc(c.schedule ?? "")}</code>` : c.kind === "group" ? "Setiap pesan grup" : c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
       </button>`;
     })
     .join("");
@@ -975,21 +987,22 @@ const requiredFields = (type, d) => {
   const op = d.op || "insert";
   return [["table", "Nama tabel"], ...(["insert", "update"].includes(op) ? [["data", "Data"]] : []), ...(["update", "delete"].includes(op) ? [["where", "Filter"]] : [])];
 };
-const kindLabel = (k) => ({ webhook: "Webhook", schedule: "Jadwal" })[k] ?? "Pesan WA";
+const KIND_ICON = { webhook: "🪝", schedule: "⏰", group: "👥" };
+const kindLabel = (k) => ({ webhook: "Webhook", schedule: "Jadwal", group: "Pesan grup" })[k] ?? "Pesan WA";
 // [kolom, pesan] kalau node belum bisa dipakai, null kalau lengkap
 const nodeProblem = (type, d) => {
   const def = NODE_TYPES[type];
-  if (def.kind && def.kind !== ccKind) return [null, `hanya untuk trigger ${kindLabel(def.kind)}`];
+  if (!allowedIn(def)) return [null, `hanya untuk trigger ${[].concat(def.kind).map(kindLabel).join(" / ")}`];
   const req = requiredFields(type, d).find(([k]) => !String(d[k] ?? "").trim());
   if (req) return [req[0], `${req[1]} wajib diisi`];
-  if (ccKind !== "chat" && (type === "reply" || type === "image") && !String(d.to ?? "").trim()) return ["to", `Kirim ke wajib diisi untuk trigger ${kindLabel(ccKind)}`];
+  if (!hasChat() && (type === "reply" || type === "image") && !String(d.to ?? "").trim()) return ["to", `Kirim ke wajib diisi untuk trigger ${kindLabel(ccKind)}`];
   return null;
 };
 const incomplete = (type, d) => Boolean(nodeProblem(type, d));
 
 const nodeSummary = (type, d) =>
   ({
-    trigger: { webhook: `🪝 webhook ${triggerWord()}`, schedule: `⏰ ${$("#ccCron").value.trim() || "jadwal belum diisi"}` }[ccKind] ?? `!custom ${triggerWord()}`,
+    trigger: { webhook: `🪝 webhook ${triggerWord()}`, schedule: `⏰ ${$("#ccCron").value.trim() || "jadwal belum diisi"}`, group: "👥 setiap pesan grup" }[ccKind] ?? `!custom ${triggerWord()}`,
     http: `${d.method || "GET"} ${d.url || "…"}`,
     code: String(d.code ?? "").split("\n").find((l) => l.trim() && !l.trim().startsWith("//")),
     respond: `${d.status || 200} ${d.body ?? ""}`,
@@ -998,7 +1011,7 @@ const nodeSummary = (type, d) =>
     reply: d.text && (d.to ? `→ ${d.to}: ${d.text}` : d.text),
     image: d.url && (d.to ? `→ ${d.to}: ${d.url}` : d.url),
     react: d.emoji,
-    db: d.table && `${d.op || "insert"} ${d.table}: ${((d.op || "insert") === "insert" ? d.data : d.where) || "semua"}`,
+    db: d.table && `${d.op || "insert"} ${d.table}${d.group_by && (d.op || "insert") === "select" ? ` per ${d.group_by}` : ""}: ${((d.op || "insert") === "insert" ? d.data : d.where) || "semua"}`,
     stop: "Flow selesai",
   })[type] || "Belum diatur";
 
@@ -1167,7 +1180,7 @@ function openPicker(btn) {
   pk.innerHTML =
     `<span class="fx-label">${label}</span>` +
     Object.entries(NODE_TYPES)
-      .filter(([t, d]) => t !== "trigger" && (!d.kind || d.kind === ccKind))
+      .filter(([t, d]) => t !== "trigger" && allowedIn(d))
       .map(([t, d]) => `<button type="button" data-pick="${t}" class="t-${t}"><span class="fx-pal-ico">${d.icon}</span>${d.label}</button>`)
       .join("");
   pk.hidden = false;
@@ -1209,9 +1222,9 @@ function openDrawer(id) {
               ? `<textarea rows="16" data-f="${key}" class="mono code-field" spellcheck="false" autocapitalize="off">${v}</textarea>`
               : kind === "textarea"
               ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body", "data", "where"].includes(key) ? "mono" : ""}">${v}</textarea>${toolbar(key)}`
-              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind !== "chat" ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond", "table"].includes(key) ? "mono" : ""}" />`;
-          const required = requiredFields(n.name, n.data).some(([k]) => k === key) || (key === "to" && ccKind !== "chat");
-          const lbl = key === "to" && ccKind !== "chat" ? "Kirim ke (nomor / grup)" : label;
+              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind === "group" ? "kosong = balas ke grup · 08xxx · 1203…@g.us" : key === "to" && !hasChat() ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond", "table"].includes(key) ? "mono" : ""}" />`;
+          const required = requiredFields(n.name, n.data).some(([k]) => k === key) || (key === "to" && !hasChat());
+          const lbl = key === "to" && !hasChat() ? "Kirim ke (nomor / grup)" : label;
           return `<label class="field"><span>${lbl}${required ? ' <small class="muted">wajib</small>' : ""}</span>${input}</label>`;
         })
         .join("") +
@@ -1264,7 +1277,7 @@ function renderParams() {
     ? `<span class="muted">Contoh pesan user:</span> <code>!custom ${esc(triggerWord())} ${params.map((p) => `<b>${esc(p)}</b>`).join(" ")}</code>
        <span class="muted">· parameter terakhir mengambil sisa teks</span>`
     : `<span class="muted">Tanpa parameter. Tambahkan misalnya <code>{id}</code> setelah nama command di bar atas.</span>`;
-  $("#ccTestPrefix").textContent = `!custom ${triggerWord()}`;
+  $("#ccTestPrefix").textContent = ccKind === "group" ? "👥 Tester:" : `!custom ${triggerWord()}`;
   $$("#ccCanvas .t-trigger .fx-sum").forEach((el) => (el.textContent = nodeSummary("trigger", {})));
   renderVars();
 }
@@ -1349,15 +1362,16 @@ function applyKind() {
   $$("#ccKind [data-kind]").forEach((b) => b.classList.toggle("active", b.dataset.kind === ccKind));
   $("#ccHookBox").hidden = !hook;
   $("#ccSchedBox").hidden = ccKind !== "schedule";
+  $("#ccGroupBox").hidden = ccKind !== "group";
   $$("#ccTrigPanel .fx-chat-only").forEach((el) => (el.hidden = !chat));
-  $("#ccSigPrefix").textContent = { webhook: "🪝 webhook", schedule: "⏰ jadwal" }[ccKind] ?? "!custom";
-  $("#ccTrigger").placeholder = { webhook: "notif-bayar", schedule: "sapa-pagi" }[ccKind] ?? "deletetask {id} {alasan}";
-  $("#ccHookTest").hidden = chat;
+  $("#ccSigPrefix").textContent = { webhook: "🪝 webhook", schedule: "⏰ jadwal", group: "👥 grup" }[ccKind] ?? "!custom";
+  $("#ccTrigger").placeholder = { webhook: "notif-bayar", schedule: "sapa-pagi", group: "log-chat" }[ccKind] ?? "deletetask {id} {alasan}";
+  $("#ccHookTest").hidden = hasChat();
   $("#ccTestBody").hidden = !hook;
   $("#ccHookRun").textContent = hook ? "▶ Jalankan" : "▶ Jalankan sekarang";
-  $("#ccChatInput").hidden = !chat;
+  $("#ccChatInput").hidden = !hasChat();
   if (ccKind === "schedule") previewCron();
-  $$("#ccAdd [data-add]").forEach((b) => (b.hidden = Boolean(NODE_TYPES[b.dataset.add].kind) && NODE_TYPES[b.dataset.add].kind !== ccKind));
+  $$("#ccAdd [data-add]").forEach((b) => (b.hidden = !allowedIn(NODE_TYPES[b.dataset.add])));
   const url = hookUrl();
   $("#ccHookUrl").value = url;
   $("#ccListen").disabled = !url;
@@ -1377,6 +1391,12 @@ function applyKind() {
 $("#ccKind").addEventListener("click", (e) => {
   const k = e.target.closest("[data-kind]")?.dataset.kind;
   if (!k || k === ccKind) return;
+  // Command baru yang flow-nya belum diubah: ganti ke contoh flow jenis trigger ini
+  const tpl = (g) => JSON.stringify(g.nodes.map(({ id, x, y, ...d }) => Object.entries(d).sort()));
+  if (!editingCc && tpl(exportGraph()) === tpl(NEW_FLOW[ccKind])) {
+    loadGraph(NEW_FLOW[k]);
+    requestAnimationFrame(fitView);
+  }
   ccKind = k;
   markDirty();
   applyKind();
@@ -1750,7 +1770,7 @@ function markTrace(trace = [], failed = false) {
 async function runTest() {
   if (!checkGraph()) return;
   const hook = ccKind === "webhook";
-  const btn = ccKind === "chat" ? $("#ccTestBtn") : $("#ccHookRun");
+  const btn = hasChat() ? $("#ccTestBtn") : $("#ccHookRun");
   const args = $("#ccTestArgs").value.trim();
   let request;
   if (hook) {

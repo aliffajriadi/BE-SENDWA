@@ -1,0 +1,31 @@
+import prisma from "../../config/db.js";
+import { resolveSender } from "../../bot/context.js";
+import { extractText } from "../../utils/whatsapp.js";
+import { runFlow, toGraph, toJid } from "./custom-command.js";
+import { nowVars } from "./cron.js";
+
+/** Variabel flow trigger "Pesan grup". */
+export const groupVars = async (sock, msg, trigger) => {
+  const { type, text } = extractText(msg.message);
+  // Pengirim di grup ada di participant (bisa LID); pakai cara yang sama dengan chat pribadi untuk dapat nomor asli
+  const sender = await resolveSender(sock, { remoteJid: msg.key.participant, remoteJidAlt: msg.key.participantAlt });
+  return { grup: msg.key.remoteJid, nomor: sender.split("@")[0], nama: msg.pushName ?? "", pesan: text, tipe: type, now: nowVars(), trigger };
+};
+
+/** Jalankan semua command aktif bertrigger "Pesan grup" untuk satu pesan grup. Balasan default ke grup itu. */
+export const runGroupTriggers = async (sock, msg) => {
+  const list = await prisma.customCommand.findMany({ where: { kind: "group", active: true } });
+  const grup = msg.key.remoteJid;
+  const io = {
+    reply: (text, to) => text && sock.sendMessage(to ? toJid(to) : grup, { text }),
+    image: (url, caption, to) => sock.sendMessage(to ? toJid(to) : grup, { image: { url }, caption }),
+    react: (emoji) => sock.sendMessage(grup, { react: { text: emoji, key: msg.key } }),
+  };
+  await Promise.all(
+    list.map(async (cmd) =>
+      runFlow(toGraph(JSON.parse(cmd.steps)), await groupVars(sock, msg, cmd.trigger), io).catch((e) =>
+        console.error(`Trigger grup ${cmd.trigger} gagal:`, e.message),
+      ),
+    ),
+  );
+};

@@ -10,10 +10,11 @@ import { handleVerification } from "./verification.js";
 import { ANNOUNCE_GROUP } from "./commands/general.js";
 import { PREFIX as CUSTOM_PREFIX } from "../features/custom/custom-command.js";
 import { isGroupInfo } from "../features/tools/group-info.js";
+import { runGroupTriggers } from "../features/custom/group-trigger.js";
 
 /**
  * Pipeline pesan masuk:
- *   filter → dedupe → [grup: hanya !custom & !grub] → [verifikasi "@..." → selesai] → context → anti-spam → relay confess → router command
+ *   filter → dedupe → [grup: trigger "Pesan grup"] → [grup: hanya !custom & !grub] → [verifikasi "@..." → selesai] → context → anti-spam → relay confess → router command
  */
 export const handleMessage = async (sock, { messages, type }) => {
   if (type !== "notify") return;
@@ -30,6 +31,8 @@ export const handleMessage = async (sock, { messages, type }) => {
     const botId = jidNormalizedUser(sock.user.id);
     if (jidNormalizedUser(msg.key.participant) === botId) return;
   }
+
+  if (jid.endsWith("@g.us")) runGroupTriggers(sock, msg).catch((e) => console.error("Trigger grup error:", e.message));
 
   // Di grup bot hanya merespon !custom dan !grub (grup pengumuman tetap diteruskan ke Discord)
   if (jid.endsWith("@g.us") && jid !== ANNOUNCE_GROUP) {

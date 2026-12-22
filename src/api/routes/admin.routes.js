@@ -363,6 +363,9 @@ export const adminRoutes = ({ getStatus, getSock }) => {
     let vars;
     if (data.kind === "schedule") {
       vars = { trigger: data.trigger, now: nowVars() };
+    } else if (data.kind === "group") {
+      const pesan = String(req.body.args ?? "");
+      vars = { grup: "120363000000000000@g.us", nomor: "628000000000", nama: "Tester", pesan, tipe: "conversation", now: nowVars(), trigger: data.trigger };
     } else if (data.kind === "webhook") {
       const r = req.body.request ?? {};
       vars = { body: r.body ?? {}, query: r.query ?? {}, headers: r.headers ?? {}, method: r.method ?? "POST", trigger: data.trigger };

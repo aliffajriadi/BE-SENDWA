@@ -8,23 +8,26 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
 /**
  * Custom command: flow bot yang dibuat dari dashboard admin.
  *
- * Dua jenis trigger (kolom `kind`):
+ * Jenis trigger (kolom `kind`):
  *   chat     "!custom <trigger> <argumen>" — DB hanya dicek untuk pesan berawalan !custom.
  *            Format "deletetask {id} {alasan}" → {{id}}, {{alasan}} (parameter terakhir ambil sisa teks).
  *   webhook  POST/GET /api/hook/<hook_token> → {{body.x}}, {{query.x}}, {{headers.x}}, {{method}}.
  *   schedule jadwal cron WIB di kolom `schedule` (lihat cron.js) → {{now.jam}}, {{now.tanggal}}, {{now.hari}}.
+ *   group    setiap pesan di grup mana pun yang ada bot-nya (lihat group-trigger.js)
+ *            → {{grup}}, {{nomor}}, {{nama}}, {{pesan}}, {{tipe}}, {{now.unix}}. Balasan default ke grup itu.
  *
  * Flow = graph { nodes, edges } dari editor drag & drop. Jalan mulai dari node "trigger"
  * mengikuti garis. Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
  *
  *   reply    { text, to? }                           kirim teks (to kosong = balas pengirim)
  *   image    { url, caption, to? }                   kirim gambar dari URL
- *   react    { emoji }                               reaksi emoji (chat saja)
+ *   react    { emoji }                               reaksi emoji (chat & grup)
  *   http     { method, url, headers, body, save_as } hit API → {{res.status}}, {{res.data.x}}
  *   code     { code, save_as }                       JavaScript (sandbox QuickJS) → {{out...}}
  *   if       { cond }                                cabang "true" / "false"
  *   set      { name, value }                         simpan variabel
- *   db       { op, table, data, where, limit, save_as } database mini → {{db.rows}}, {{db.count}}
+ *   db       { op, table, data, where, limit, group_by, save_as } database mini → {{db.rows}}, {{db.count}}
+ *            group_by (select): satu baris per nilai kolom itu + {{total}}, terbanyak dulu.
  *            data: baris "kolom = nilai"; where: baris "kolom == nilai" (semua harus cocok).
  *            Kolom "kategori_id" otomatis nyambung ke tabel "kategori": {{kategori.nama}}.
  *            Saat update, nilai lama ada di {{row.kolom}}.
@@ -38,7 +41,7 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  */
 
 export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "code", "if", "set", "db", "respond", "stop"];
-export const KINDS = ["chat", "webhook", "schedule"];
+export const KINDS = ["chat", "webhook", "schedule", "group"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const MAX_NODES = 50;
 const MAX_RUN = 100; // batas eksekusi node per pesan, supaya flow yang berputar tidak jalan terus
@@ -51,7 +54,7 @@ export const PREFIX = "!custom";
 /** Ambil custom command chat aktif berdasarkan trigger (null kalau tidak ada). */
 export const findCustomCommand = async (trigger) => {
   const cmd = await prisma.customCommand.findUnique({ where: { trigger } });
-  return cmd?.active && cmd.kind !== "webhook" ? { ...cmd, steps: toGraph(JSON.parse(cmd.steps)) } : null;
+  return cmd?.active && !["webhook", "group"].includes(cmd.kind) ? { ...cmd, steps: toGraph(JSON.parse(cmd.steps)) } : null;
 };
 
 export const listCustomTriggers = async () =>
@@ -307,6 +310,7 @@ const dbStep = (n, vars) => {
     op,
     table: n.table,
     limit: Math.min(Math.max(Number.parseInt(n.limit, 10) || 50, 1), MAX_EACH),
+    groupBy: op === "select" ? n.group_by : undefined,
     match: (row) => where.every(([col, cmp, v]) => (row[col] === undefined ? cmp === "!=" : compare(toStr(row[col]), cmp, v))),
     set: (row) => Object.fromEntries(data.map(([col, tpl]) => [col, render(tpl, { ...vars, row }).trim()])),
   });
@@ -469,21 +473,22 @@ const validateNode = (s, kind) => {
     try {
       if (!dbData(s).length && ["insert", "update"].includes(op)) return `${n}: Data wajib diisi`;
       if (!dbWhere(s).length && ["update", "delete"].includes(op)) return `${n}: Filter wajib diisi untuk ${op}`;
+      if (s.group_by && !/^[a-zA-Z]\w*$/.test(s.group_by)) return `${n}: Kelompokkan harus satu nama kolom`;
     } catch (e) {
       return `${n}: ${e.message}`;
     }
   }
   if (s.type === "respond" && s.status && !/^(\d{3}|\{\{.+\}\})$/.test(String(s.status).trim())) return `${n}: status harus angka 3 digit`;
   // Webhook & jadwal tidak punya chat pengirim: tujuan wajib ditulis, reaksi tidak bisa
-  if (kind !== "chat") {
-    if (s.type === "react") return `${n}: reaksi hanya untuk trigger Pesan WA`;
+  if (!["chat", "group"].includes(kind)) {
+    if (s.type === "react") return `${n}: reaksi hanya untuk trigger Pesan WA / Pesan grup`;
     if (["reply", "image"].includes(s.type) && !String(s.to ?? "").trim()) return `${n}: isi "Kirim ke" (nomor/grup tujuan)`;
   }
   if (s.type === "respond" && kind !== "webhook") return `${n}: Respon webhook hanya untuk trigger webhook`;
   return null;
 };
 
-const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to", "op", "table", "data", "where", "limit"];
+const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to", "op", "table", "data", "where", "limit", "group_by"];
 const PORTS = ["out", "true", "false"];
 
 /** Validasi & bersihkan graph dari editor. Mengembalikan { error } atau { graph }. */
