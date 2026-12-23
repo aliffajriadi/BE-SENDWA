@@ -89,9 +89,11 @@ model Account {
   id        String   @id @default(cuid())
   username  String   @unique
   password  String   // scrypt "salt:hash"
+  api_key   String?  // untuk POST /api/v1/messages, null = belum dibuat
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  @@index([api_key]) // bukan unique: "prisma db push" di deploy menolak unique baru pada tabel yang sudah berisi
   @@map("accounts")
 }
 

@@ -67,6 +67,7 @@ Tambahkan `owner: true` untuk command khusus owner.
 | POST | `/api/grub` | `x-api-key` master | Kirim teks ke grup |
 | POST | `/api/broadcast` | `x-api-key` master | Kirim ke semua anggota grup |
 | POST | `/api/kirim-pesan` | `x-api-key` bisnis | Kirim teks (memotong token key, maks 300 karakter) |
+| POST | `/api/v1/messages` | `x-api-key` user panel | Kirim teks `{ nomor, pesan }` dari WhatsApp milik user (maks 30/menit) |
 | GET | `/api/cek-token?key=` | – | Cek sisa token API key bisnis |
 | POST | `/api/webhook-payment?key=` | query key | Webhook Trakteer (saldo) |
 | POST | `/api/webhook2-payment?key=` | query key | Webhook Pakasir QRIS (token) |
@@ -80,6 +81,7 @@ Tambahkan `owner: true` untuk command khusus owner.
 
 Admin membuat akun di dashboard → **User Panel**. User login di `/admin` dengan username + password, menu **WhatsApp** → scan QR, lalu membuat command dan tabel sendiri. Datanya terpisah per akun.
 
+- Kirim pesan dari aplikasi lain: menu **Docs API** → buat API key, lalu `POST /api/v1/messages`.
 - Bot milik user hanya menjalankan workflow buatannya dan `!grub`; command bawaan (`.tiktok`, confess, pembayaran, verifikasi) hanya di bot utama.
 - Node **Hit API** dan gambar milik user tidak bisa mengakses alamat internal server.
 - Kredensial WhatsApp tersimpan di `auth-users/<id akun>` dan tersambung lagi otomatis saat server restart.

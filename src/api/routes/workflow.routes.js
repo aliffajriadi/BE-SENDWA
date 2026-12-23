@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import QRCode from "qrcode";
 import prisma from "../../config/db.js";
@@ -31,7 +32,7 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
   });
 
   // ── WhatsApp milik user panel (bot utama tetap scan lewat terminal) ──
-  router.use("/wa", (req, res, next) => (req.account ? next() : res.status(400).json({ message: "Khusus user panel" })));
+  router.use(["/wa", "/api-key"], (req, res, next) => (req.account ? next() : res.status(400).json({ message: "Khusus user panel" })));
 
   router.get("/wa", async (req, res) => {
     const { state, qr } = getStatus(req.account);
@@ -40,6 +41,18 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
       number: botNumber(getSock(req.account)),
       qr_svg: qr ? await QRCode.toString(qr, { type: "svg", margin: 1 }) : null,
     });
+  });
+
+  // API key untuk POST /api/v1/messages. POST = buat / ganti (yang lama langsung mati)
+  router.get("/api-key", async (req, res) => {
+    const { api_key } = await prisma.account.findUnique({ where: { id: req.account } });
+    res.set("Cache-Control", "no-store").json({ api_key });
+  });
+
+  router.post("/api-key", async (req, res) => {
+    const api_key = `wa_${crypto.randomBytes(24).toString("hex")}`;
+    await prisma.account.update({ where: { id: req.account }, data: { api_key } });
+    res.json({ api_key });
   });
 
   router.post("/wa/connect", (req, res) => {

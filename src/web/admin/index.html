@@ -85,6 +85,7 @@
         <button class="nav-item" data-admin data-view="overview"><svg><use href="#i-grid"/></svg><span>Ringkasan</span></button>
         <button class="nav-item" data-admin data-view="users"><svg><use href="#i-users"/></svg><span>Users</span></button>
         <button class="nav-item" data-admin data-view="accounts"><svg><use href="#i-users"/></svg><span>User Panel</span></button>
+        <button class="nav-item" data-tenant data-view="home"><svg><use href="#i-grid"/></svg><span>Ringkasan</span></button>
         <button class="nav-item" data-tenant data-view="wa"><svg><use href="#i-send"/></svg><span>WhatsApp</span></button>
         <button class="nav-item" data-admin data-view="apikeys"><svg><use href="#i-key"/></svg><span>API Keys</span></button>
         <button class="nav-item" data-admin data-view="payments"><svg><use href="#i-card"/></svg><span>Pembayaran</span></button>
@@ -92,7 +93,7 @@
         <button class="nav-item" data-admin data-view="verifications"><svg><use href="#i-shield"/></svg><span>Verifikasi WA</span></button>
         <button class="nav-item" data-view="custom"><svg><use href="#i-bolt"/></svg><span>Command</span></button>
         <button class="nav-item" data-view="tables"><svg><use href="#i-db"/></svg><span>Tabel</span></button>
-        <button class="nav-item" data-admin data-view="docs"><svg><use href="#i-book"/></svg><span>Docs API</span></button>
+        <button class="nav-item" data-view="docs"><svg><use href="#i-book"/></svg><span>Docs API</span></button>
       </nav>
       <div class="sidebar-foot">
         <div class="bot-status" id="botStatus">
@@ -135,6 +136,30 @@
           <div class="panel">
             <div class="panel-head"><h2>Pembayaran terbaru</h2><button class="link-btn" data-goto="payments">Lihat semua →</button></div>
             <ul class="feed" id="recentPayments"></ul>
+          </div>
+          <div class="panel span-all">
+            <div class="panel-head"><h2 id="ovAccountsTitle">User panel</h2><button class="link-btn" data-goto="accounts">Lihat semua →</button></div>
+            <ul class="feed" id="ovAccounts"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Ringkasan user panel -->
+      <section class="view" data-view="home" hidden>
+        <div class="stats">
+          <div class="stat"><div class="stat-icon tone-green"><svg><use href="#i-send"/></svg></div><div><div class="stat-label">WhatsApp</div><div class="stat-value" data-home="wa">–</div><div class="stat-sub" data-home="waSub"></div></div></div>
+          <div class="stat"><div class="stat-icon tone-amber"><svg><use href="#i-bolt"/></svg></div><div><div class="stat-label">Command aktif</div><div class="stat-value" data-home="cmd">–</div><div class="stat-sub" data-home="cmdSub"></div></div></div>
+          <div class="stat"><div class="stat-icon tone-blue"><svg><use href="#i-db"/></svg></div><div><div class="stat-label">Data tersimpan</div><div class="stat-value" data-home="rows">–</div><div class="stat-sub" data-home="rowsSub"></div></div></div>
+          <div class="stat"><div class="stat-icon tone-violet"><svg><use href="#i-key"/></svg></div><div><div class="stat-label">API kirim pesan</div><div class="stat-value" data-home="key">–</div><div class="stat-sub" data-home="keySub"></div></div></div>
+        </div>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h2>Langkah memulai</h2></div>
+            <ul class="feed" id="homeSteps"></ul>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h2>Command terakhir diubah</h2><button class="link-btn" data-goto="custom">Lihat semua →</button></div>
+            <ul class="feed" id="homeCommands"></ul>
           </div>
         </div>
       </section>
@@ -294,6 +319,20 @@
           <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="ccSearch" placeholder="Cari command atau deskripsi…" /></label>
           <button class="btn btn-primary" id="addCcBtn"><svg><use href="#i-plus"/></svg>Buat Command</button>
         </div>
+        <details class="panel help cc-about" id="ccAbout">
+          <summary>Command itu apa?</summary>
+          <p>Command adalah balasan atau tugas otomatis untuk bot WhatsApp. Kamu menentukan <b>pemicunya</b>, lalu menyusun <b>langkahnya</b> dengan menyambung kotak, tanpa coding.</p>
+          <p>Contoh: pemicu <code>!harga {barang}</code> → ambil data dari tabel → balas harganya. Orang mengirim <code>!harga kopi</code>, bot langsung menjawab.</p>
+          <p><b>Pemicu yang bisa dipilih:</b></p>
+          <ul>
+            <li>💬 <b>Pesan WA</b>: orang mengetik <code>!nama</code> ke bot</li>
+            <li>👥 <b>Pesan grup</b>: setiap ada pesan di grup yang diikuti bot</li>
+            <li>⏰ <b>Jadwal</b>: otomatis di jam tertentu, misal tiap pagi jam 7</li>
+            <li>🪝 <b>Webhook</b>: dipanggil aplikasi lain lewat URL, misal ada pesanan baru</li>
+          </ul>
+          <p><b>Langkah yang bisa dipakai:</b> balas teks, kirim gambar, reaksi emoji, simpan atau baca tabel, ambil data dari API, kondisi ya/tidak, dan kode JavaScript. Tombol <b>▶ Tes</b> di editor mencobanya tanpa mengirim pesan WhatsApp, tapi tabel dan API sungguhan tetap dipakai.</p>
+          <p>Cuma mau kirim pesan dari website? Tidak perlu command, pakai menu <b>Docs API</b>.</p>
+        </details>
         <div class="cc-grid" id="ccGrid"></div>
         <div class="panel cc-empty" id="ccEmpty" hidden>
           <div class="cc-empty-icon"><svg><use href="#i-bolt"/></svg></div>
@@ -312,9 +351,16 @@
             <button data-lang="js">JavaScript</button>
           </div>
         </div>
+        <div class="panel api-key" data-tenant>
+          <h2>API key kamu</h2>
+          <p class="muted">Dipakai website atau aplikasi kamu untuk mengirim pesan dari WhatsApp yang terhubung. Jangan taruh di kode yang bisa dilihat pengunjung.</p>
+          <div class="key-cell"><code id="apiKeyText">Belum dibuat</code>
+            <button class="icon-btn" id="apiKeyCopy" title="Salin" aria-label="Salin API key" hidden><svg><use href="#i-copy"/></svg></button></div>
+          <button class="btn btn-ghost btn-sm" id="apiKeyNew">Buat API key</button>
+        </div>
         <nav class="docs-toc" id="docsToc" aria-label="Daftar endpoint"></nav>
         <div class="docs-list" id="docsList"></div>
-        <p class="muted docs-foot">API verifikasi nomor WhatsApp punya dokumentasi sendiri di <a href="/docs" target="_blank" rel="noopener">/docs →</a></p>
+        <p class="muted docs-foot" data-admin>API verifikasi nomor WhatsApp punya dokumentasi sendiri di <a href="/docs" target="_blank" rel="noopener">/docs →</a></p>
       </section>
 
       <!-- Tabel: isi database mini untuk node Database -->

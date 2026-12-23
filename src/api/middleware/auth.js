@@ -31,6 +31,15 @@ export const checkPanel = async (req, res, next) => {
   next();
 };
 
+/** API key user panel (POST /api/v1/messages). Mengisi req.account = id akun. */
+export const checkAccountKey = async (req, res, next) => {
+  const apiKey = req.headers["x-api-key"];
+  const account = apiKey && (await prisma.account.findFirst({ where: { api_key: String(apiKey) } }));
+  if (!account?.active) return res.status(401).json({ message: "API key tidak valid" });
+  req.account = account.id;
+  next();
+};
+
 /** API key master via query ?key= (dipakai webhook pihak ketiga). */
 export const checkQueryKey = (req, res, next) => {
   const apiKey = req.query.key;

@@ -1,7 +1,8 @@
 import { Router } from "express";
 import multer from "multer";
 import rateLimit from "express-rate-limit";
-import { checkApiKey, checkApiKeyBuisness } from "../middleware/auth.js";
+import { checkAccountKey, checkApiKey, checkApiKeyBuisness } from "../middleware/auth.js";
+import { toJid } from "../../features/custom/custom-command.js";
 import { sendMessageSafe, toUserJid } from "../../utils/whatsapp.js";
 
 const upload = multer({
@@ -18,9 +19,37 @@ const businessLimiter = rateLimit({
   message: "Terlalu banyak request, coba lagi nanti.",
 });
 
+const accountLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30, // per akun per menit
+  keyGenerator: (req) => req.account,
+  message: { message: "Terlalu banyak request, maksimal 30 pesan per menit." },
+});
+
 /** Kirim pesan via WhatsApp dari website / layanan lain. */
-export const messageRoutes = ({ getSock }) => {
+export const messageRoutes = ({ getSock, getStatus }) => {
   const router = Router();
+
+  // User panel: kirim dari WhatsApp miliknya sendiri, ke nomor atau grup
+  router.post("/v1/messages", checkAccountKey, accountLimiter, async (req, res) => {
+    const { nomor, pesan } = req.body ?? {};
+    if (typeof pesan !== "string" || !pesan.trim() || !nomor) return res.status(400).json({ message: "nomor dan pesan wajib diisi" });
+    if (pesan.length > 4000) return res.status(400).json({ message: "Pesan maksimal 4000 karakter" });
+    let jid;
+    try {
+      jid = toJid(nomor);
+    } catch (error) {
+      return res.status(400).json({ message: error.message });
+    }
+    if (getStatus(req.account).state !== "open") return res.status(503).json({ message: "WhatsApp belum terhubung, scan QR dulu di panel" });
+    try {
+      await sendMessageSafe(() => getSock(req.account), jid, { text: pesan }, 2);
+      res.json({ message: "Pesan berhasil dikirim" });
+    } catch (error) {
+      console.error(`[API ${req.account}]`, error.message);
+      res.status(500).json({ message: "Pesan gagal dikirim" });
+    }
+  });
 
   // Website personal
   router.post("/kirim", checkApiKey, async (req, res) => {

@@ -19,9 +19,11 @@ try {
     for (const s of sql.split(";").filter((s) => s.trim())) await prisma.$executeRawUnsafe(s);
   }
   const calls = [];
+  const apiSent = [];
+  const online = new Set();
   const deps = {
-    getSock: () => null,
-    getStatus: (id = "") => ({ state: id ? "off" : "open", user: null, qr: null }),
+    getSock: (id = "") => (id ? { ws: {}, sendMessage: async (to, c) => apiSent.push([id, to, c.text]) } : null),
+    getStatus: (id = "") => ({ state: !id || online.has(id) ? "open" : "off", user: null, qr: null }),
     connectAccount: (id) => calls.push(["connect", id]),
     stopBot: async (id, o) => calls.push(["stop", id, o?.unlink]),
     hasAuth: () => true,
@@ -95,6 +97,24 @@ try {
   assert.equal((await call("master", "DELETE", "/wa")).status, 400);
   assert.deepEqual(calls, [["connect", budi.id], ["stop", budi.id, true]]);
 
+  // API kirim: key per akun, terkirim dari WhatsApp akun itu, key lama mati setelah diganti
+  assert.equal((await call(b, "GET", "/api-key")).body.api_key, null);
+  assert.equal((await call("master", "POST", "/api-key")).status, 400);
+  const old = (await call(b, "POST", "/api-key")).body.api_key;
+  const key = (await call(b, "POST", "/api-key")).body.api_key;
+  const send = async (k, body) => {
+    const headers = { "content-type": "application/json", ...(k && { "x-api-key": k }) };
+    return (await fetch(`http://127.0.0.1:${server.address().port}/api/v1/messages`, { method: "POST", headers, body: JSON.stringify(body) })).status;
+  };
+  const pesan = { nomor: "081234567890", pesan: "hai" };
+  assert.equal(await send(key, pesan), 503); // WhatsApp belum terhubung
+  online.add(budi.id);
+  for (const k of [undefined, old, "master", b]) assert.equal(await send(k, pesan), 401);
+  for (const bad of [{}, { nomor: "abc", pesan: "x" }, { ...pesan, pesan: { a: 1 } }, { ...pesan, pesan: "x".repeat(4001) }]) assert.equal(await send(key, bad), 400);
+  assert.equal(await send(key, pesan), 200);
+  assert.equal(await send(key, { ...pesan, nomor: "120363@g.us" }), 200);
+  assert.deepEqual(apiSent, [[budi.id, "6281234567890@s.whatsapp.net", "hai"], [budi.id, "120363@g.us", "hai"]]);
+
   // Ganti password / nonaktif = sesi gugur; hapus = datanya ikut terhapus, akun lain tidak
   await call("master", "PUT", `/accounts/${budi.id}`, { password: "barubaru1" });
   assert.equal((await call(b, "GET", "/me")).status, 401);
@@ -102,6 +122,7 @@ try {
   await call("master", "PUT", `/accounts/${budi.id}`, { active: false });
   assert.equal((await call(b2, "GET", "/me")).status, 401);
   assert.equal(await login("budi", "barubaru1"), undefined);
+  assert.equal(await send(key, pesan), 401);
   assert.equal((await call("master", "DELETE", "/accounts/tidakada")).status, 404);
   assert.equal((await call("master", "DELETE", `/accounts/${budi.id}`)).status, 200);
   assert.deepEqual([await prisma.customCommand.count(), await prisma.customRow.count()], [2, 2]);

@@ -90,6 +90,7 @@ const VIEWS = {
   overview: { title: "Ringkasan", subtitle: "Gambaran umum bot dan pengguna" },
   users: { title: "Users", subtitle: "Kelola pengguna bot, token, dan saldo" },
   accounts: { title: "User Panel", subtitle: "Akun yang bisa login ke panel dan memasang WhatsApp sendiri" },
+  home: { title: "Ringkasan", subtitle: "Kondisi bot, command, dan data kamu", tenant: true },
   wa: { title: "WhatsApp", subtitle: "Hubungkan nomor WhatsApp yang menjalankan command kamu", tenant: true },
   apikeys: { title: "API Keys", subtitle: "Key untuk klien bisnis endpoint /api/kirim-pesan" },
   payments: { title: "Pembayaran", subtitle: "Riwayat transaksi QRIS (100 terakhir)" },
@@ -112,6 +113,7 @@ function logout() {
   adminKey = null;
   storage.del(KEY_STORAGE);
   clearInterval(statusTimer);
+  clearTimeout(waTimer);
   showLogin();
 }
 
@@ -164,8 +166,8 @@ syncThemeIcon();
 
 /* ═══════════════ Navigation ═══════════════ */
 function setView(view) {
-  const allowed = (v) => VIEWS[v] && (isAdmin ? !VIEWS[v].tenant : ["wa", "custom", "ccedit", "tables"].includes(v));
-  if (!allowed(view)) view = isAdmin ? "overview" : "wa";
+  const allowed = (v) => VIEWS[v] && (isAdmin ? !VIEWS[v].tenant : ["home", "wa", "custom", "ccedit", "tables", "docs"].includes(v));
+  if (!allowed(view)) view = isAdmin ? "overview" : "home";
   if (view === "ccedit" && !ccOpen) view = "custom"; // editor butuh command yang dipilih
   if (state.view === "ccedit" && view !== "ccedit" && dirty && !confirm("Perubahan flow belum disimpan. Tetap keluar?")) return;
   if (view !== "ccedit") ccOpen = false;
@@ -178,6 +180,8 @@ function setView(view) {
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
   if (view === "tables") loadTables();
   if (view === "wa") loadWa();
+  if (view === "home") loadHome();
+  if (view === "docs" && !isAdmin) loadApiKey();
 }
 
 $("#nav").addEventListener("click", (e) => {
@@ -213,6 +217,8 @@ async function loadAll({ silent = false } = {}) {
 }
 
 const WA_LABELS = { open: "Terhubung", connecting: "Menghubungkan…", qr: "Menunggu scan QR", close: "Terputus", off: "Belum terhubung" };
+const waBadge = (a) =>
+  a.wa.state === "open" ? `<span class="badge badge-green">${esc(a.wa.number)}</span>` : `<span class="badge badge-gray">${WA_LABELS[a.wa.state]}</span>`;
 
 async function loadStatus() {
   try {
@@ -230,6 +236,7 @@ $("#refreshBtn").addEventListener("click", () => {
   loadStatus();
   if (state.view === "tables") loadTables();
   if (state.view === "wa") loadWa();
+  if (state.view === "home") loadHome();
 });
 
 function renderAll() {
@@ -279,7 +286,59 @@ function renderStats() {
         )
         .join("")
     : `<li class="list-empty">Belum ada pembayaran</li>`;
+
+  const online = state.accounts.filter((a) => a.wa.state === "open").length;
+  $("#ovAccountsTitle").textContent = `User panel · ${num(online)} dari ${num(state.accounts.length)} WhatsApp terhubung`;
+  $("#ovAccounts").innerHTML =
+    state.accounts
+      .slice(0, 5)
+      .map((a) => `<li>${avatar(a.username)}<div class="grow"><div class="name">${esc(a.username)}</div><div class="sub">Dibuat ${relTime(a.createdAt)}</div></div>${waBadge(a)}</li>`)
+      .join("") || `<li class="list-empty">Belum ada user panel</li>`;
 }
+
+/* ═══════════════ Ringkasan user panel ═══════════════ */
+async function loadHome() {
+  let wa, tableList, key, custom;
+  try {
+    [wa, tableList, { api_key: key }, custom] = await Promise.all([api("/wa"), api("/custom-db"), api("/api-key"), api("/custom-commands")]);
+  } catch (error) {
+    return toast(error.message, "error");
+  }
+  const online = wa.state === "open";
+  const set = (k, v) => ($(`[data-home="${k}"]`).textContent = v);
+  set("wa", WA_LABELS[wa.state]);
+  set("waSub", online ? wa.number : "Command belum jalan");
+  set("cmd", num(custom.filter((c) => c.active).length));
+  set("cmdSub", `dari ${num(custom.length)} command`);
+  set("rows", num(tableList.reduce((n, t) => n + t.count, 0)));
+  set("rowsSub", `baris di ${num(tableList.length)} tabel`);
+  set("key", key ? "Siap" : "Belum dibuat");
+  set("keySub", key ? "API key sudah ada" : "Opsional");
+
+  $("#homeSteps").innerHTML = [
+    [online, "Hubungkan WhatsApp", "Scan QR dari HP kamu", "wa"],
+    [custom.length > 0, "Buat command pertama", "Balasan otomatis tanpa coding", "custom"],
+    [Boolean(key), "Buat API key (opsional)", "Kirim pesan dari website atau aplikasi", "docs"],
+  ]
+    .map(
+      ([done, title, sub, view]) => `<li><div class="grow"><div class="name">${title}</div><div class="sub">${sub}</div></div>
+        ${done ? '<span class="badge badge-green">Selesai</span>' : `<button class="btn btn-ghost btn-sm" data-step="${view}" aria-label="Buka: ${title}">Buka</button>`}</li>`,
+    )
+    .join("");
+  $("#homeCommands").innerHTML =
+    [...custom]
+      .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+      .slice(0, 5)
+      .map(
+        (c) => `<li><div class="grow"><div class="name">${KIND_ICON[c.kind] ? `${KIND_ICON[c.kind]} ` : "!"}${esc(c.trigger)}</div><div class="sub">${kindLabel(c.kind)} · ${relTime(c.updatedAt)}</div></div>
+          ${c.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}</li>`,
+      )
+      .join("") || `<li class="list-empty">Belum ada command</li>`;
+}
+$("#homeSteps").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-step]");
+  if (btn) setView(btn.dataset.step);
+});
 
 /* ═══════════════ Sorting ═══════════════ */
 const sortBy = (list, { key, dir }) => {
@@ -402,7 +461,7 @@ function renderAccounts() {
     .map(
       (a) => `<tr>
         <td class="cell-main"><div class="cell-user">${avatar(a.username)}<span>${esc(a.username)}</span></div></td>
-        <td data-label="WhatsApp">${a.wa.state === "open" ? `<span class="badge badge-green">${esc(a.wa.number)}</span>` : `<span class="badge badge-gray">${WA_LABELS[a.wa.state]}</span>`}</td>
+        <td data-label="WhatsApp">${waBadge(a)}</td>
         <td data-label="Akun">${a.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}</td>
         <td class="muted" data-label="Dibuat">${dateFmt(a.createdAt)}</td>
         <td class="cell-actions-td"><div class="cell-actions">
@@ -483,7 +542,7 @@ async function loadWa() {
     toast(error.message, "error");
   }
   clearTimeout(waTimer);
-  if (adminKey && state.view === "wa") waTimer = setTimeout(loadWa, 3000); // QR berganti tiap ±20 detik
+  if (adminKey && state.view === "wa") waTimer = setTimeout(() => state.view === "wa" && loadWa(), 3000); // QR berganti tiap ±20 detik
 }
 
 const waAction = async (path, method) => {
@@ -1098,6 +1157,7 @@ function renderCustom() {
     })
     .join("");
   $("#ccEmpty").hidden = state.custom.length > 0;
+  if (!state.custom.length) $("#ccAbout").open = true;
 }
 
 /* ── Canvas (Drawflow) ── */
@@ -2131,6 +2191,29 @@ const BISNIS = { header: "x-api-key", value: "KEY_BISNIS", label: "API key bisni
 
 const DOCS = [
   {
+    id: "v1-messages",
+    tenant: true,
+    method: "POST",
+    path: "/api/v1/messages",
+    title: "Kirim pesan",
+    desc: "Kirim teks ke nomor atau grup dari WhatsApp yang kamu hubungkan.",
+    auth: { header: "x-api-key", value: "API_KEY_KAMU", label: "API key di atas" },
+    kind: "json",
+    params: [
+      ["nomor", "string", true, "Nomor tujuan (081234567890 atau 6281234567890), atau ID grup lengkap (1203…@g.us). ID grup didapat dengan mengirim !grub di grup itu"],
+      ["pesan", "string", true, "Isi pesan, maksimal 4000 karakter. Mendukung format WhatsApp (*tebal*, _miring_)"],
+    ],
+    example: { nomor: "6281234567890", pesan: "Halo, pesanan kamu sudah dikirim" },
+    responses: [
+      [200, { message: "Pesan berhasil dikirim" }],
+      [400, { message: "nomor dan pesan wajib diisi" }],
+      [401, { message: "API key tidak valid" }],
+      [429, { message: "Terlalu banyak request, maksimal 30 pesan per menit." }],
+      [503, { message: "WhatsApp belum terhubung, scan QR dulu di panel" }],
+    ],
+    notes: ["Maksimal 30 request per menit.", "Jangan dipakai untuk pesan massal ke orang yang tidak kenal nomor kamu, karena nomor bisa diblokir WhatsApp."],
+  },
+  {
     id: "kirim",
     method: "POST",
     path: "/api/kirim",
@@ -2310,13 +2393,14 @@ const docsCode = (d, base) => {
 };
 
 function renderDocs() {
+  const docs = DOCS.filter((d) => Boolean(d.tenant) === !isAdmin);
   const base = location.origin;
   $("#docsBase").textContent = base;
   $$("#docsLang button").forEach((b) => b.classList.toggle("active", b.dataset.lang === docsLang));
-  $("#docsToc").innerHTML = DOCS.map(
+  $("#docsToc").innerHTML = docs.map(
     (d) => `<a href="#doc-${d.id}" class="toc-link"><span class="method m-${d.method}">${d.method}</span><span class="mono">${esc(d.path)}</span></a>`,
   ).join("");
-  $("#docsList").innerHTML = DOCS.map(
+  $("#docsList").innerHTML = docs.map(
     (d) => `<article class="panel doc" id="doc-${d.id}">
       <div class="doc-head">
         <span class="method m-${d.method}">${d.method}</span>
@@ -2356,6 +2440,26 @@ function renderDocs() {
     </article>`,
   ).join("");
 }
+
+/* API key user panel */
+let apiKey = null;
+const showApiKey = (key) => {
+  apiKey = key;
+  $("#apiKeyText").textContent = key ? maskKey(key) : "Belum dibuat";
+  $("#apiKeyCopy").hidden = !key;
+  $("#apiKeyNew").textContent = key ? "Ganti API key" : "Buat API key";
+};
+async function loadApiKey(method = "GET") {
+  try {
+    showApiKey((await api("/api-key", { method })).api_key);
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+$("#apiKeyCopy").addEventListener("click", () => copyText(apiKey, "API key"));
+$("#apiKeyNew").addEventListener("click", async () => {
+  if (!apiKey || (await confirmDialog("Ganti API key?", "Key lama langsung tidak berlaku. Aplikasi yang memakainya harus diperbarui.", "Ganti"))) loadApiKey("POST");
+});
 
 $("#docsLang").addEventListener("click", (e) => {
   const b = e.target.closest("[data-lang]");
@@ -2408,6 +2512,7 @@ async function startApp() {
     return toast(error.message, "error");
   }
   document.body.classList.toggle("is-tenant", !isAdmin);
+  renderDocs();
   $("#login").hidden = true;
   $("#app").hidden = false;
   setView(location.hash.slice(1));
