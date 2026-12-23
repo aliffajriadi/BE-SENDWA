@@ -22,7 +22,8 @@ const classify = (ctx) => {
 export const isSpam = async (ctx) => {
   const now = Date.now();
   const [commandType, cooldown] = classify(ctx);
-  const user = limits.get(ctx.sender) ?? { lastCommand: null, lastTime: 0, count: 0 };
+  const key = `${ctx.account}_${ctx.sender}`;
+  const user = limits.get(key) ?? { lastCommand: null, lastTime: 0, count: 0 };
 
   if (user.lastCommand === commandType && user.lastTime > 0) {
     if (now - user.lastTime < cooldown) {
@@ -40,7 +41,7 @@ export const isSpam = async (ctx) => {
 
   user.lastCommand = commandType;
   user.lastTime = now;
-  limits.set(ctx.sender, user);
+  limits.set(key, user);
 
   // Bersihkan user yang sudah lama tidak aktif supaya Map tidak terus membesar
   if (limits.size > 1000) {

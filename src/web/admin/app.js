@@ -51,7 +51,8 @@ const toast = (message, type = "success") => {
 
 /* ═══════════════ API ═══════════════ */
 const KEY_STORAGE = "sendwa_admin_key";
-let adminKey = storage.get(KEY_STORAGE);
+let adminKey = storage.get(KEY_STORAGE); // API key master (admin) atau token sesi user panel
+let isAdmin = true;
 
 const api = async (path, { method = "GET", body } = {}) => {
   const res = await fetch(`/api/admin${path}`, {
@@ -76,6 +77,7 @@ const state = {
   payments: [],
   verifications: [],
   projects: [],
+  accounts: [],
   custom: [],
   stats: null,
   payStatus: "",
@@ -87,6 +89,8 @@ const state = {
 const VIEWS = {
   overview: { title: "Ringkasan", subtitle: "Gambaran umum bot dan pengguna" },
   users: { title: "Users", subtitle: "Kelola pengguna bot, token, dan saldo" },
+  accounts: { title: "User Panel", subtitle: "Akun yang bisa login ke panel dan memasang WhatsApp sendiri" },
+  wa: { title: "WhatsApp", subtitle: "Hubungkan nomor WhatsApp yang menjalankan command kamu", tenant: true },
   apikeys: { title: "API Keys", subtitle: "Key untuk klien bisnis endpoint /api/kirim-pesan" },
   payments: { title: "Pembayaran", subtitle: "Riwayat transaksi QRIS (100 terakhir)" },
   projects: { title: "Projects", subtitle: "Aplikasi client yang memakai verifikasi WhatsApp" },
@@ -101,12 +105,13 @@ const VIEWS = {
 function showLogin() {
   $("#app").hidden = true;
   $("#login").hidden = false;
-  $("#loginKey").focus();
+  $("#loginUser").focus();
 }
 
 function logout() {
   adminKey = null;
   storage.del(KEY_STORAGE);
+  clearInterval(statusTimer);
   showLogin();
 }
 
@@ -114,21 +119,22 @@ $("#loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("#loginBtn");
   const err = $("#loginError");
-  const key = $("#loginKey").value.trim();
+  const username = $("#loginUser").value.trim();
+  const key = username ? $("#loginKey").value : $("#loginKey").value.trim();
   btn.disabled = true;
   err.hidden = true;
   try {
     const res = await fetch("/api/admin/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify({ username, key }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!data.success) throw new Error(data.message || "API Key salah");
-    adminKey = key;
-    storage.set(KEY_STORAGE, key);
+    if (!data.success) throw new Error(data.message || "Login gagal");
+    adminKey = data.token ?? key;
+    storage.set(KEY_STORAGE, adminKey);
     $("#loginKey").value = "";
-    startApp();
+    await startApp();
   } catch (error) {
     err.textContent = error.message;
     err.hidden = false;
@@ -158,7 +164,8 @@ syncThemeIcon();
 
 /* ═══════════════ Navigation ═══════════════ */
 function setView(view) {
-  if (!VIEWS[view]) view = "overview";
+  const allowed = (v) => VIEWS[v] && (isAdmin ? !VIEWS[v].tenant : ["wa", "custom", "ccedit", "tables"].includes(v));
+  if (!allowed(view)) view = isAdmin ? "overview" : "wa";
   if (view === "ccedit" && !ccOpen) view = "custom"; // editor butuh command yang dipilih
   if (state.view === "ccedit" && view !== "ccedit" && dirty && !confirm("Perubahan flow belum disimpan. Tetap keluar?")) return;
   if (view !== "ccedit") ccOpen = false;
@@ -170,6 +177,7 @@ function setView(view) {
   $("#viewSubtitle").textContent = VIEWS[view].subtitle;
   if (location.hash !== `#${view}`) history.replaceState(null, "", `#${view}`);
   if (view === "tables") loadTables();
+  if (view === "wa") loadWa();
 }
 
 $("#nav").addEventListener("click", (e) => {
@@ -182,17 +190,19 @@ $$("[data-goto]").forEach((b) => b.addEventListener("click", () => setView(b.dat
 async function loadAll({ silent = false } = {}) {
   const btn = $("#refreshBtn");
   btn.classList.add("spin");
+  const adminApi = (path) => (isAdmin ? api(path) : []);
   try {
-    const [stats, users, keys, payments, verifications, projects, custom] = await Promise.all([
-      api("/stats"),
-      api("/users"),
-      api("/apikeys"),
-      api("/payments?limit=100"),
-      api("/verifications?limit=100"),
-      api("/projects"),
+    const [stats, users, keys, payments, verifications, projects, accounts, custom] = await Promise.all([
+      adminApi("/stats"),
+      adminApi("/users"),
+      adminApi("/apikeys"),
+      adminApi("/payments?limit=100"),
+      adminApi("/verifications?limit=100"),
+      adminApi("/projects"),
+      adminApi("/accounts"),
       api("/custom-commands"),
     ]);
-    Object.assign(state, { stats, users, keys, payments, verifications, projects, custom });
+    Object.assign(state, { stats, users, keys, payments, verifications, projects, accounts, custom });
     renderAll();
     if (!silent) toast("Data diperbarui");
   } catch (error) {
@@ -202,12 +212,13 @@ async function loadAll({ silent = false } = {}) {
   }
 }
 
+const WA_LABELS = { open: "Terhubung", connecting: "Menghubungkan…", qr: "Menunggu scan QR", close: "Terputus", off: "Belum terhubung" };
+
 async function loadStatus() {
   try {
     const { bot } = await api("/status");
-    const labels = { open: "Terhubung", connecting: "Menghubungkan…", qr: "Menunggu scan QR", close: "Terputus" };
     $("#botStatus").dataset.state = bot.state;
-    $("#botStatusText").textContent = labels[bot.state] || bot.state;
+    $("#botStatusText").textContent = WA_LABELS[bot.state] || bot.state;
   } catch {
     $("#botStatus").dataset.state = "close";
     $("#botStatusText").textContent = "Tidak diketahui";
@@ -218,6 +229,7 @@ $("#refreshBtn").addEventListener("click", () => {
   loadAll();
   loadStatus();
   if (state.view === "tables") loadTables();
+  if (state.view === "wa") loadWa();
 });
 
 function renderAll() {
@@ -227,6 +239,7 @@ function renderAll() {
   renderPayments();
   renderProjects();
   renderVerifications();
+  renderAccounts();
   renderCustom();
 }
 
@@ -379,6 +392,113 @@ $("#userForm").addEventListener("submit", async (e) => {
   } catch (error) {
     toast(error.message, "error");
   }
+});
+
+/* ═══════════════ User panel (admin) ═══════════════ */
+let editingAccount = null;
+
+function renderAccounts() {
+  $("#accountsBody").innerHTML = state.accounts
+    .map(
+      (a) => `<tr>
+        <td class="cell-main"><div class="cell-user">${avatar(a.username)}<span>${esc(a.username)}</span></div></td>
+        <td data-label="WhatsApp">${a.wa.state === "open" ? `<span class="badge badge-green">${esc(a.wa.number)}</span>` : `<span class="badge badge-gray">${WA_LABELS[a.wa.state]}</span>`}</td>
+        <td data-label="Akun">${a.active ? '<span class="badge badge-green">Aktif</span>' : '<span class="badge badge-gray">Nonaktif</span>'}</td>
+        <td class="muted" data-label="Dibuat">${dateFmt(a.createdAt)}</td>
+        <td class="cell-actions-td"><div class="cell-actions">
+          <button class="icon-btn" data-edit-account="${esc(a.id)}" title="Edit" aria-label="Edit"><svg><use href="#i-edit"/></svg></button>
+          <button class="icon-btn danger" data-del-account="${esc(a.id)}" title="Hapus" aria-label="Hapus"><svg><use href="#i-trash"/></svg></button>
+        </div></td>
+      </tr>`,
+    )
+    .join("");
+  $("#accountsEmpty").hidden = state.accounts.length > 0;
+}
+
+function openAccountModal(a) {
+  editingAccount = a ?? null;
+  $("#accountModalTitle").textContent = a ? "Edit User" : "Buat User";
+  $("#aUser").value = a?.username ?? "";
+  $("#aUser").readOnly = !!a;
+  $("#aPass").value = "";
+  $("#aPass").required = !a;
+  $("#aPassHint").textContent = a ? "(kosongkan kalau tidak diganti)" : "(minimal 8 karakter)";
+  $("#aActive").checked = a?.active ?? true;
+  $("#aActive").closest("label").hidden = !a;
+  $("#accountModal").showModal();
+  (a ? $("#aPass") : $("#aUser")).focus();
+}
+$("#addAccountBtn").addEventListener("click", () => openAccountModal());
+
+$("#accountsBody").addEventListener("click", async (e) => {
+  const edit = e.target.closest("[data-edit-account]");
+  const del = e.target.closest("[data-del-account]");
+  if (edit) openAccountModal(state.accounts.find((a) => a.id === edit.dataset.editAccount));
+  if (del) {
+    const a = state.accounts.find((x) => x.id === del.dataset.delAccount);
+    if (!(await confirmDialog("Hapus user panel?", `WhatsApp ${a.username} diputus, semua command dan tabelnya dihapus permanen.`))) return;
+    try {
+      await api(`/accounts/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+      toast("User dihapus");
+      loadAll({ silent: true });
+    } catch (error) {
+      toast(error.message, "error");
+    }
+  }
+});
+
+$("#accountForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const password = $("#aPass").value;
+  try {
+    if (editingAccount) await api(`/accounts/${encodeURIComponent(editingAccount.id)}`, { method: "PUT", body: { password, active: $("#aActive").checked } });
+    else await api("/accounts", { method: "POST", body: { username: $("#aUser").value, password } });
+    $("#accountModal").close();
+    toast("User disimpan");
+    loadAll({ silent: true });
+  } catch (error) {
+    toast(error.message, "error");
+  }
+});
+
+/* ═══════════════ WhatsApp (user panel) ═══════════════ */
+let waTimer;
+async function loadWa() {
+  clearTimeout(waTimer);
+  try {
+    const { state: wa, number, qr_svg } = await api("/wa");
+    $("#waTitle").textContent = wa === "open" ? `Terhubung: ${number}` : WA_LABELS[wa];
+    $("#waText").textContent = {
+      open: "Command kamu aktif di nomor ini. Coba kirim dari nomor lain, karena pesan dari nomor ini sendiri diabaikan.",
+      qr: "Di HP: WhatsApp → Perangkat tertaut → Tautkan perangkat, lalu scan QR ini.",
+      off: "Tautkan WhatsApp supaya command yang kamu buat bisa jalan.",
+      close: "Mencoba menyambungkan lagi secara otomatis.",
+    }[wa] ?? "";
+    $("#waQr").hidden = !qr_svg;
+    $("#waQr").innerHTML = qr_svg ?? "";
+    $("#waConnect").hidden = wa !== "off";
+    $("#waDisconnect").hidden = wa === "off";
+    $("#waDisconnect").textContent = wa === "qr" ? "Batal" : "Putuskan WhatsApp";
+  } catch (error) {
+    toast(error.message, "error");
+  }
+  clearTimeout(waTimer);
+  if (adminKey && state.view === "wa") waTimer = setTimeout(loadWa, 3000); // QR berganti tiap ±20 detik
+}
+
+const waAction = async (path, method) => {
+  try {
+    await api(path, { method });
+  } catch (error) {
+    toast(error.message, "error");
+  }
+  loadWa();
+  loadStatus();
+};
+$("#waConnect").addEventListener("click", () => waAction("/wa/connect", "POST"));
+$("#waDisconnect").addEventListener("click", async () => {
+  const scanning = !$("#waQr").hidden;
+  if (scanning || (await confirmDialog("Putuskan WhatsApp?", "Command berhenti jalan sampai kamu scan QR lagi. Command dan tabel tidak dihapus.", "Putuskan"))) waAction("/wa", "DELETE");
 });
 
 /* ═══════════════ API Keys ═══════════════ */
@@ -897,7 +1017,7 @@ const NODE_TYPES = {
       ["group_by", "Kelompokkan per kolom (opsional)", "input", "nomor", ["select"]],
       ["save_as", "Simpan hasil ke variabel", "input", "db"],
     ],
-    hint: `Tabel dibuat otomatis dan dipakai bersama semua command. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Kelompokkan <code>nomor</code>: satu baris per nomor + <code>{{total}}</code>, terbanyak dulu (cocok untuk ranking). Waktu: simpan <code>waktu = {{now.unix}}</code>, lalu filter <code>waktu &gt;= {{now.unix - 3600}}</code> = 1 jam terakhir. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
+    hint: `Tabel dibuat otomatis dan dipakai bersama semua command kamu. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Kelompokkan <code>nomor</code>: satu baris per nomor + <code>{{total}}</code>, terbanyak dulu (cocok untuk ranking). Waktu: simpan <code>waktu = {{now.unix}}</code>, lalu filter <code>waktu &gt;= {{now.unix - 3600}}</code> = 1 jam terakhir. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
   },
   image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
   react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: ["chat", "group"] },
@@ -2264,10 +2384,11 @@ $$("dialog.modal").forEach((d) =>
   }),
 );
 
-function confirmDialog(title, text) {
+function confirmDialog(title, text, ok = "Hapus") {
   const dlg = $("#confirmModal");
   $("#confirmTitle").textContent = title;
   $("#confirmText").textContent = text;
+  $("#confirmOk").textContent = ok;
   dlg.returnValue = "";
   dlg.showModal();
   return new Promise((resolve) => {
@@ -2277,7 +2398,16 @@ function confirmDialog(title, text) {
 
 /* ═══════════════ Boot ═══════════════ */
 let statusTimer;
-function startApp() {
+async function startApp() {
+  try {
+    const me = await api("/me");
+    isAdmin = me.admin;
+    $("#brandRole").textContent = isAdmin ? "Admin" : me.username;
+  } catch (error) {
+    showLogin(); // sesi tetap disimpan kalau cuma server yang sedang mati
+    return toast(error.message, "error");
+  }
+  document.body.classList.toggle("is-tenant", !isAdmin);
   $("#login").hidden = true;
   $("#app").hidden = false;
   setView(location.hash.slice(1));

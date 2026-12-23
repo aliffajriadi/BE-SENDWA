@@ -2,6 +2,7 @@ import prisma from "../../config/db.js";
 import { resolveSender } from "../../bot/context.js";
 import { extractText } from "../../utils/whatsapp.js";
 import { runFlow, toGraph, toJid } from "./custom-command.js";
+import { imageSource } from "./safe-fetch.js";
 import { nowVars } from "./cron.js";
 
 /** Variabel flow trigger "Pesan grup". */
@@ -13,12 +14,13 @@ export const groupVars = async (sock, msg, trigger) => {
 };
 
 /** Jalankan semua command aktif bertrigger "Pesan grup" untuk satu pesan grup. Balasan default ke grup itu. */
-export const runGroupTriggers = async (sock, msg) => {
-  const list = await prisma.customCommand.findMany({ where: { kind: "group", active: true } });
+export const runGroupTriggers = async (sock, msg, account_id = "") => {
+  const list = await prisma.customCommand.findMany({ where: { account_id, kind: "group", active: true } });
   const grup = msg.key.remoteJid;
   const io = {
+    account: account_id,
     reply: (text, to) => text && sock.sendMessage(to ? toJid(to) : grup, { text }),
-    image: (url, caption, to) => sock.sendMessage(to ? toJid(to) : grup, { image: { url }, caption }),
+    image: async (url, caption, to) => sock.sendMessage(to ? toJid(to) : grup, { image: await imageSource(url, account_id), caption }),
     react: (emoji) => sock.sendMessage(grup, { react: { text: emoji, key: msg.key } }),
   };
   await Promise.all(

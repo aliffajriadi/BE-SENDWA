@@ -1,4 +1,4 @@
-import { commands } from "./commands/index.js";
+import { commands, accountCommands } from "./commands/index.js";
 
 const NOT_OWNER = "Anda bukan owner, lappet jangan aneh aneh kau";
 
@@ -23,7 +23,7 @@ const matchCommand = (cmd, ctx) => {
 
 /** Jalankan command pertama yang cocok. */
 export const route = async (ctx) => {
-  for (const cmd of commands) {
+  for (const cmd of ctx.account ? accountCommands : commands) {
     const matched = matchCommand(cmd, ctx);
     if (!matched) continue;
 

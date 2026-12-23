@@ -1,12 +1,14 @@
 import { runFlow, toGraph, toJid } from "./custom-command.js";
+import { imageSource } from "./safe-fetch.js";
 import { sendMessageSafe } from "../../utils/whatsapp.js";
 
 const RESPOND_TIMEOUT_MS = 15000;
 
 /** Output flow tanpa chat (webhook & jadwal): kirim ke tujuan di kolom "Kirim ke". */
-export const sendIo = (getSock) => ({
-  reply: (text, to) => text && sendMessageSafe(getSock, toJid(to), { text }, 2),
-  image: (url, caption, to) => sendMessageSafe(getSock, toJid(to), { image: { url }, caption }, 2),
+export const sendIo = (getSock, account) => ({
+  account,
+  reply: (text, to) => text && sendMessageSafe(() => getSock(account), toJid(to), { text }, 2),
+  image: async (url, caption, to) => sendMessageSafe(() => getSock(account), toJid(to), { image: await imageSource(url, account), caption }, 2),
   react: () => {},
 });
 
@@ -59,7 +61,7 @@ export const runWebhook = async (cmd, vars, res, getSock) => {
   if (!graph.nodes.some((n) => n.type === "respond")) reply(202, '{"ok":true}');
   const timer = setTimeout(() => reply(504, '{"ok":false,"message":"Flow tidak merespon dalam 15 detik"}'), RESPOND_TIMEOUT_MS);
   try {
-    await runFlow(graph, vars, { ...sendIo(getSock), respond: reply });
+    await runFlow(graph, vars, { ...sendIo(getSock, cmd.account_id), respond: reply });
     reply(200, '{"ok":true}');
   } catch (error) {
     console.error(`Webhook ${cmd.trigger} gagal:`, error.message);

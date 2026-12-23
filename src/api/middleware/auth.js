@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import prisma from "../../config/db.js";
 import { env } from "../../config/env.js";
+import { sessionAccount } from "../../services/account.service.js";
 
 /** Bandingkan string tanpa bocor timing. */
 export const safeEqual = (a, b) => {
@@ -17,6 +18,16 @@ export const checkApiKey = (req, res, next) => {
   if (!isMasterKey(req.headers["x-api-key"])) {
     return res.status(403).json({ error: "masukkan api key yang valid!" });
   }
+  next();
+};
+
+/** Dashboard: API key master (admin) atau token sesi user panel. Mengisi req.account = id akun, "" untuk admin. */
+export const checkPanel = async (req, res, next) => {
+  const key = req.headers["x-api-key"];
+  const account = isMasterKey(key) ? { id: "" } : await sessionAccount(key);
+  if (!account) return res.status(401).json({ message: "Sesi tidak valid, silakan login lagi" });
+  req.account = account.id;
+  req.username = account.username;
   next();
 };
 

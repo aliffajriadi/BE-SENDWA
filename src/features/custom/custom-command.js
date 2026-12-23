@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import prisma from "../../config/db.js";
 import { runCode } from "./code-sandbox.js";
 import { parseCron } from "./cron.js";
+import { SAFE_AXIOS, imageSource } from "./safe-fetch.js";
 import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
 
 /**
@@ -55,14 +56,14 @@ export const LEGACY_PREFIX = "!custom"; // cara lama, tetap jalan; "!custom" saj
 const BUILTIN_TRIGGERS = ["custom", "grub", "grup"];
 
 /** Ambil custom command chat aktif berdasarkan trigger (null kalau tidak ada). */
-export const findCustomCommand = async (trigger) => {
-  const cmd = await prisma.customCommand.findUnique({ where: { trigger } });
+export const findCustomCommand = async (trigger, account_id = "") => {
+  const cmd = await prisma.customCommand.findUnique({ where: { account_id_trigger: { account_id, trigger } } });
   return cmd?.active && !["webhook", "group"].includes(cmd.kind) ? { ...cmd, steps: toGraph(JSON.parse(cmd.steps)) } : null;
 };
 
-export const listCustomTriggers = async () =>
+export const listCustomTriggers = async (account_id = "") =>
   prisma.customCommand.findMany({
-    where: { active: true, kind: "chat" },
+    where: { account_id, active: true, kind: "chat" },
     select: { trigger: true, description: true },
     orderBy: { trigger: "asc" },
   });
@@ -264,7 +265,7 @@ export const toJid = (raw) => {
 };
 
 /* ── Eksekusi ───────────────────────────────────────────────────── */
-const httpStep = async (step, vars) => {
+const httpStep = async (step, vars, account) => {
   const headers = step.headers?.trim() ? JSON.parse(render(step.headers, vars)) : {};
   let data;
   if (step.body?.trim()) {
@@ -276,6 +277,7 @@ const httpStep = async (step, vars) => {
     }
   }
   const res = await axios({
+    ...(account && SAFE_AXIOS),
     method: step.method || "GET",
     url: render(step.url, vars),
     headers,
@@ -303,13 +305,14 @@ const dbData = (n) =>
 const dbWhere = (n) =>
   dbLines(n.where, /^([a-zA-Z]\w*)\s*(==?|!=|>=|<=|>|<|contains\b)\s*(.*)$/, "kolom == nilai").map(([, col, op, tpl]) => [col, op === "=" ? "==" : op, tpl]);
 
-const dbStep = (n, vars) => {
+const dbStep = (n, vars, account) => {
   const op = n.op || "insert";
   const data = dbData(n);
   const where = dbWhere(n).map(([col, cmp, tpl]) => [col, cmp, render(tpl, vars).trim()]);
   // Variabel kosong di filter bisa kena semua baris: tolak untuk operasi yang mengubah data
   if (["update", "delete"].includes(op) && where.some(([, , v]) => v === "")) fail(`Database: nilai filter ${op} kosong, dibatalkan`);
   return runDb({
+    account,
     op,
     table: n.table,
     limit: Math.min(Math.max(Number.parseInt(n.limit, 10) || 50, 1), MAX_EACH),
@@ -323,7 +326,8 @@ const dbStep = (n, vars) => {
  * Jalankan flow (graph). Cabang yang punya beberapa garis keluar dijalankan berurutan.
  * @param {{nodes: object[], edges: object[]}|object[]} graph
  * @param {object} vars  variabel awal (args, nomor, nama, body, ...)
- * @param {{ reply(text, to), image(url, caption, to), react(emoji), respond?(status, body), log?(lines) }} io
+ * @param {{ reply(text, to), image(url, caption, to), react(emoji), respond?(status, body), log?(lines), account?: string }} io
+ *        account = id akun pemilik flow ("" = admin): menentukan tabel yang dipakai & membatasi akses jaringan.
  *        cara mengirim output (bot WA, webhook, atau collector untuk test). `to` = tujuan hasil render ("" = pengirim)
  * @param {string[]} [trace]  diisi id node yang dijalankan (untuk highlight di editor)
  */
@@ -350,7 +354,7 @@ export const runFlow = async (graph, vars, io, trace = []) => {
         await io.react(render(n.emoji, vars));
         break;
       case "http":
-        vars[n.save_as || "res"] = await httpStep(n, vars);
+        vars[n.save_as || "res"] = await httpStep(n, vars, io.account);
         break;
       case "code": {
         const { result, logs } = await runCode(n.code, vars);
@@ -362,7 +366,7 @@ export const runFlow = async (graph, vars, io, trace = []) => {
         vars[n.name] = render(n.value, vars);
         break;
       case "db":
-        vars[n.save_as || "db"] = await dbStep(n, vars);
+        vars[n.save_as || "db"] = await dbStep(n, vars, io.account);
         break;
       case "if":
         port = evalCond(n.cond, vars) ? "true" : "false";
@@ -414,9 +418,12 @@ export const runCustomCommand = async (ctx, cmd, user) => {
   const { usage, vars } = prepareVars(cmd, ctx.args, { ...ctx, nama: user?.nama });
   if (usage) return ctx.reply(usage);
   await runFlow(cmd.steps, vars, {
+    account: ctx.account,
     reply: (text, to) => text && (to ? ctx.sock.sendMessage(toJid(to), { text }) : ctx.reply(text)),
-    image: (url, caption, to) =>
-      to ? ctx.sock.sendMessage(toJid(to), { image: { url }, caption }) : ctx.send({ image: { url }, caption }),
+    image: async (url, caption, to) => {
+      const content = { image: await imageSource(url, ctx.account), caption };
+      return to ? ctx.sock.sendMessage(toJid(to), content) : ctx.send(content);
+    },
     react: (emoji) => ctx.react(emoji),
   });
   return true;

@@ -57,11 +57,15 @@
         <span>SendWA <b>Admin</b></span>
       </div>
       <h1>Selamat datang kembali</h1>
-      <p class="muted">Masuk dengan <code>API_KEY</code> dari file <code>.env</code> server.</p>
+      <p class="muted">Admin: kosongkan username, isi password dengan <code>API_KEY</code> server.</p>
       <form id="loginForm" class="stack">
         <label class="field">
-          <span>API Key</span>
-          <input type="password" id="loginKey" placeholder="••••••••••••" autocomplete="current-password" required autofocus />
+          <span>Username</span>
+          <input id="loginUser" autocomplete="username" autocapitalize="none" spellcheck="false" autofocus />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" id="loginKey" placeholder="••••••••••••" autocomplete="current-password" required />
         </label>
         <p id="loginError" class="form-error" hidden></p>
         <button class="btn btn-primary btn-block" type="submit" id="loginBtn">Masuk</button>
@@ -75,18 +79,20 @@
     <aside class="sidebar">
       <div class="brand">
         <span class="brand-mark"><svg><use href="#i-logo"/></svg></span>
-        <span>SendWA <b>Admin</b></span>
+        <span>SendWA <b id="brandRole">Admin</b></span>
       </div>
       <nav class="nav" id="nav">
-        <button class="nav-item" data-view="overview"><svg><use href="#i-grid"/></svg><span>Ringkasan</span></button>
-        <button class="nav-item" data-view="users"><svg><use href="#i-users"/></svg><span>Users</span></button>
-        <button class="nav-item" data-view="apikeys"><svg><use href="#i-key"/></svg><span>API Keys</span></button>
-        <button class="nav-item" data-view="payments"><svg><use href="#i-card"/></svg><span>Pembayaran</span></button>
-        <button class="nav-item" data-view="projects"><svg><use href="#i-box"/></svg><span>Projects</span></button>
-        <button class="nav-item" data-view="verifications"><svg><use href="#i-shield"/></svg><span>Verifikasi WA</span></button>
+        <button class="nav-item" data-admin data-view="overview"><svg><use href="#i-grid"/></svg><span>Ringkasan</span></button>
+        <button class="nav-item" data-admin data-view="users"><svg><use href="#i-users"/></svg><span>Users</span></button>
+        <button class="nav-item" data-admin data-view="accounts"><svg><use href="#i-users"/></svg><span>User Panel</span></button>
+        <button class="nav-item" data-tenant data-view="wa"><svg><use href="#i-send"/></svg><span>WhatsApp</span></button>
+        <button class="nav-item" data-admin data-view="apikeys"><svg><use href="#i-key"/></svg><span>API Keys</span></button>
+        <button class="nav-item" data-admin data-view="payments"><svg><use href="#i-card"/></svg><span>Pembayaran</span></button>
+        <button class="nav-item" data-admin data-view="projects"><svg><use href="#i-box"/></svg><span>Projects</span></button>
+        <button class="nav-item" data-admin data-view="verifications"><svg><use href="#i-shield"/></svg><span>Verifikasi WA</span></button>
         <button class="nav-item" data-view="custom"><svg><use href="#i-bolt"/></svg><span>Command</span></button>
         <button class="nav-item" data-view="tables"><svg><use href="#i-db"/></svg><span>Tabel</span></button>
-        <button class="nav-item" data-view="docs"><svg><use href="#i-book"/></svg><span>Docs API</span></button>
+        <button class="nav-item" data-admin data-view="docs"><svg><use href="#i-book"/></svg><span>Docs API</span></button>
       </nav>
       <div class="sidebar-foot">
         <div class="bot-status" id="botStatus">
@@ -155,6 +161,34 @@
           </div>
           <div class="empty" id="usersEmpty" hidden>Tidak ada user yang cocok.</div>
           <div class="table-foot muted" id="usersCount"></div>
+        </div>
+      </section>
+
+      <!-- User panel -->
+      <section class="view" data-view="accounts" hidden>
+        <div class="toolbar">
+          <p class="muted toolbar-note">Setiap user login ke panel ini, scan QR dengan WhatsApp-nya sendiri, lalu membuat command &amp; tabel sendiri.</p>
+          <button class="btn btn-primary" id="addAccountBtn"><svg><use href="#i-plus"/></svg>Buat User</button>
+        </div>
+        <div class="panel panel-flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Username</th><th>WhatsApp</th><th>Akun</th><th>Dibuat</th><th class="actions-col"></th></tr></thead>
+              <tbody id="accountsBody"></tbody>
+            </table>
+          </div>
+          <div class="empty" id="accountsEmpty" hidden>Belum ada user panel.</div>
+        </div>
+      </section>
+
+      <!-- WhatsApp user panel -->
+      <section class="view" data-view="wa" hidden>
+        <div class="panel wa-panel">
+          <h2 id="waTitle" aria-live="polite">Memeriksa…</h2>
+          <p class="muted" id="waText"></p>
+          <div class="wa-qr" id="waQr" role="img" aria-label="QR code untuk menautkan WhatsApp" hidden></div>
+          <button class="btn btn-primary" id="waConnect" hidden>Hubungkan WhatsApp</button>
+          <button class="btn btn-ghost" id="waDisconnect" hidden>Putuskan WhatsApp</button>
         </div>
       </section>
 
@@ -405,8 +439,8 @@
                   <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
                   <label class="field fx-chat-only"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>
                     <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !deletetask <id> <alasan>"></textarea></label>
-                  <label class="field fx-chat-only"><span>Biaya token <small class="muted">(0 = gratis)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
-                  <label class="switch fx-chat-only"><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
+                  <label class="field fx-chat-only" data-admin><span>Biaya token <small class="muted">(0 = gratis)</small></span><input type="number" id="ccCost" value="0" min="0" /></label>
+                  <label class="switch fx-chat-only" data-admin><input type="checkbox" id="ccOwner" /><span class="switch-track"></span><span>Khusus owner</span></label>
                 </div>
                 <div class="stack" id="ccNodeFields"></div>
                 <details class="help" id="ccNodeOutBox" open hidden><summary>Hasil tes terakhir</summary><pre class="test-out mono" id="ccNodeOut"></pre></details>
@@ -460,6 +494,24 @@
           <span class="switch-track"></span>
           <span>Masih bisa claim <b>.free</b></span>
         </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close>Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="accountModal" class="modal">
+    <form method="dialog" id="accountForm" class="modal-card">
+      <div class="modal-head">
+        <h2 id="accountModalTitle">Buat User</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="stack">
+        <label class="field"><span>Username</span><input id="aUser" autocomplete="off" autocapitalize="none" spellcheck="false" required /></label>
+        <label class="field"><span>Password <small class="muted" id="aPassHint"></small></span><input type="password" id="aPass" autocomplete="new-password" minlength="8" /></label>
+        <label class="switch"><input type="checkbox" id="aActive" /><span class="switch-track"></span><span>Akun aktif</span></label>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-ghost" data-close>Batal</button>
@@ -611,7 +663,7 @@
       <p class="muted" id="confirmText"></p>
       <div class="modal-foot">
         <button value="cancel" class="btn btn-ghost">Batal</button>
-        <button value="ok" class="btn btn-danger">Hapus</button>
+        <button value="ok" class="btn btn-danger" id="confirmOk">Hapus</button>
       </div>
     </form>
   </dialog>

@@ -9,7 +9,7 @@ const { default: prisma } = await import("../../config/db.js");
 const { runFlow, render, customCommandFields } = await import("./custom-command.js");
 const { listTables, rowError } = await import("./mini-db.js");
 try {
-  for (const m of ["20261212000000_custom_command", "20261214000000_custom_webhook", "20261215000000_custom_schedule", "20261219000000_custom_row"]) {
+  for (const m of ["20261212000000_custom_command", "20261214000000_custom_webhook", "20261215000000_custom_schedule", "20261219000000_custom_row", "20261223000000_panel_account"]) {
     const sql = fs.readFileSync(new URL(`../../../prisma/migrations/${m}/migration.sql`, import.meta.url), "utf8");
     for (const s of sql.split(";").filter((s) => s.trim())) await prisma.$executeRawUnsafe(s);
   }

@@ -1,6 +1,7 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import prisma from "../../config/db.js";
-import { checkApiKey, isMasterKey } from "../middleware/auth.js";
+import { checkApiKey, checkPanel, isMasterKey } from "../middleware/auth.js";
 import {
   createVerification,
   effectiveStatus,
@@ -15,40 +16,45 @@ import {
   validExpires,
 } from "../../features/verification/verification.js";
 import { botNumber } from "../../utils/whatsapp.js";
-import {
-  prepareVars,
-  customCommandFields,
-  runFlow,
-  toGraph,
-  newHookToken,
-  toJid,
-} from "../../features/custom/custom-command.js";
-import { waitForHook, cancelWait } from "../../features/custom/webhook.js";
-import { MAX_ROWS, TABLE_RE, listTables, rowError, runDb } from "../../features/custom/mini-db.js";
-import { nextRuns, nowVars } from "../../features/custom/cron.js";
+import { hashPassword, loginAccount, passwordError, usernameError } from "../../services/account.service.js";
+import { workflowRoutes } from "./workflow.routes.js";
+
+// Dihitung per username, hanya percobaan yang gagal
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => String(req.body?.username ?? "").trim().toLowerCase(),
+  skip: (req) => !req.body?.username,
+  message: { success: false, message: "Terlalu banyak percobaan login, coba lagi 1 menit lagi." },
+});
 
 const toInt = (v, fallback = 0) => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) ? n : fallback;
 };
 
-/** API untuk dashboard admin (/admin). Semua endpoint butuh header x-api-key. */
-export const adminRoutes = ({ getStatus, getSock }) => {
+/** API untuk dashboard (/admin). Semua endpoint butuh header x-api-key: API key master, atau token sesi user panel (hanya workflowRoutes). */
+export const adminRoutes = (deps) => {
+  const { getStatus, getSock, connectAccount, stopBot, hasAuth } = deps;
   const router = Router();
 
-  router.post("/login", (req, res) => {
+  // { key } = admin; { username, key } = user panel, key berisi password. Token dipakai sebagai x-api-key.
+  router.post("/login", loginLimiter, async (req, res) => {
+    if (req.body?.username) {
+      const token = await loginAccount(req.body.username, req.body.key);
+      return token ? res.json({ success: true, token }) : res.status(401).json({ success: false, message: "Username atau password salah" });
+    }
     if (isMasterKey(req.body?.key)) {
       return res.json({ success: true, message: "Login Berhasil" });
     }
     res.status(401).json({ success: false, message: "API Key Salah!" });
   });
 
-  router.use(checkApiKey);
+  router.use(checkPanel, workflowRoutes(deps));
 
-  // ── Ringkasan ────────────────────────────────────────────────
-  router.get("/status", (req, res) => {
-    res.json({ bot: getStatus(), uptime: process.uptime() });
-  });
+  // ── Semua di bawah ini khusus admin ──────────────────────────
+  router.use(checkApiKey);
 
   router.get("/stats", async (req, res) => {
     const [users, tokenSum, apiKeys, paymentsSuccess, revenue] = await Promise.all([
@@ -253,144 +259,56 @@ export const adminRoutes = ({ getStatus, getSock }) => {
     res.json({ success: true });
   });
 
-  // ── Custom command ───────────────────────────────────────────
-  const saveCustom = async (res, write) => {
-    try {
-      const cmd = await write();
-      res.json({ ...cmd, steps: toGraph(JSON.parse(cmd.steps)) });
-    } catch (error) {
-      if (error.code === "P2002") return res.status(409).json({ message: "Trigger sudah dipakai command lain" });
-      throw error;
-    }
+  // ── User panel ───────────────────────────────────────────────
+  const accountInfo = ({ id, username, active, createdAt }) => {
+    const { state, user } = getStatus(id);
+    return { id, username, active, createdAt, wa: { state, number: botNumber({ user: { id: user } }) } };
   };
 
-  router.get("/custom-commands", async (req, res) => {
-    const list = await prisma.customCommand.findMany({ orderBy: { trigger: "asc" } });
-    res.json(list.map((c) => ({ ...c, steps: toGraph(JSON.parse(c.steps)) })));
+  router.get("/accounts", async (req, res) => {
+    res.json((await prisma.account.findMany({ orderBy: { username: "asc" } })).map(accountInfo));
   });
 
-  router.post("/custom-commands", async (req, res) => {
-    const { data, error } = customCommandFields(req.body ?? {});
+  router.post("/accounts", async (req, res) => {
+    const username = String(req.body?.username ?? "").trim().toLowerCase();
+    const error = usernameError(username) ?? passwordError(req.body?.password);
     if (error) return res.status(400).json({ message: error });
-    if (data.kind === "webhook") data.hook_token = newHookToken();
-    await saveCustom(res, () => prisma.customCommand.create({ data }));
+    try {
+      const account = await prisma.account.create({ data: { username, password: await hashPassword(req.body.password) } });
+      res.status(201).json(accountInfo(account));
+    } catch (e) {
+      if (e.code === "P2002") return res.status(409).json({ message: "Username sudah dipakai" });
+      throw e;
+    }
   });
 
-  router.put("/custom-commands/:id", async (req, res) => {
-    const { data, error } = customCommandFields(req.body ?? {});
+  // Ganti password dan/atau aktif-nonaktif. Nonaktif = WhatsApp diputus tapi tidak perlu scan ulang nanti.
+  router.put("/accounts/:id", async (req, res) => {
+    const { password, active } = req.body ?? {};
+    const error = password ? passwordError(password) : null;
     if (error) return res.status(400).json({ message: error });
-    const old = await prisma.customCommand.findUnique({ where: { id: req.params.id } });
-    if (!old) return res.status(404).json({ message: "Command tidak ditemukan" });
-    // Token webhook dibuat sekali; ganti hanya kalau diminta (URL bocor)
-    if (data.kind === "webhook" && (!old.hook_token || req.body.regenerate_token)) data.hook_token = newHookToken();
-    await saveCustom(res, () => prisma.customCommand.update({ where: { id: req.params.id }, data }));
+    const account = await prisma.account.findUnique({ where: { id: req.params.id } });
+    if (!account) return res.status(404).json({ message: "User tidak ditemukan" });
+    const updated = await prisma.account.update({
+      where: { id: account.id },
+      data: { password: password ? await hashPassword(password) : undefined, active: active === undefined ? undefined : Boolean(active) },
+    });
+    if (!updated.active) await stopBot(updated.id);
+    else if (!account.active && hasAuth(updated.id)) connectAccount(updated.id);
+    res.json(accountInfo(updated));
   });
 
-  router.delete("/custom-commands/:id", async (req, res) => {
-    await prisma.customCommand.delete({ where: { id: req.params.id } });
+  router.delete("/accounts/:id", async (req, res) => {
+    const { id } = req.params;
+    // Cek dulu: id dipakai sebagai nama folder kredensial, dan "" / id asal tidak boleh sampai ke stopBot
+    if (!(await prisma.account.findUnique({ where: { id } }))) return res.status(404).json({ message: "User tidak ditemukan" });
+    await prisma.$transaction([
+      prisma.account.delete({ where: { id } }),
+      prisma.customCommand.deleteMany({ where: { account_id: id } }),
+      prisma.customRow.deleteMany({ where: { account_id: id } }),
+    ]);
+    await stopBot(id, { unlink: true });
     res.json({ success: true });
-  });
-
-  // ── Tabel (database mini node "Database") ────────────────────
-  router.param("table", (req, res, next, table) =>
-    TABLE_RE.test(table) ? next() : res.status(400).json({ message: "Nama tabel hanya huruf/angka/_ (maks 32)" }),
-  );
-  const saveRow = async (req, res, query) => {
-    const data = req.body?.data;
-    const error = rowError(data);
-    if (error) return res.status(400).json({ message: error });
-    let result;
-    try {
-      result = await runDb({ ...query, table: req.params.table, set: () => data });
-    } catch (e) {
-      if (e.code) throw e; // error Prisma: biar ditangani error handler
-      return res.status(400).json({ message: e.message }); // tabel penuh / baris terlalu besar
-    }
-    if (!result.count) return res.status(404).json({ message: "Baris tidak ditemukan" });
-    res.json(result.rows[0]);
-  };
-  const byId = (req) => (row) => String(row.id) === req.params.id;
-
-  router.get("/custom-db", async (req, res) => {
-    res.json(await listTables());
-  });
-
-  // Baris terbaru dulu; ?limit= (default 100)
-  router.get("/custom-db/:table", async (req, res) => {
-    const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 100, 1), MAX_ROWS);
-    res.json(await runDb({ op: "select", table: req.params.table, limit }));
-  });
-
-  router.post("/custom-db/:table", (req, res) => saveRow(req, res, { op: "insert" }));
-
-  // Body { data } cukup berisi kolom yang berubah
-  router.put("/custom-db/:table/:id", (req, res) => saveRow(req, res, { op: "update", match: byId(req) }));
-
-  router.delete("/custom-db/:table/:id", async (req, res) => {
-    const { count } = await runDb({ op: "delete", table: req.params.table, match: byId(req) });
-    if (!count) return res.status(404).json({ message: "Baris tidak ditemukan" });
-    res.json({ success: true });
-  });
-
-  router.delete("/custom-db/:table", async (req, res) => {
-    const { count } = await runDb({ op: "delete", table: req.params.table });
-    res.json({ success: true, count });
-  });
-
-  // Pratinjau jadwal: 3 waktu jalan berikutnya (WIB) atau pesan error
-  router.get("/custom-commands/cron-preview", (req, res) => {
-    try {
-      res.json({ next: nextRuns(String(req.query.expr ?? "")).map((d) => d.toISOString()) });
-    } catch (e) {
-      res.status(400).json({ message: e.message });
-    }
-  });
-
-  // Editor menunggu 1 request ke URL webhook (long-poll maks 50 detik, di bawah timeout proxy umum). 204 = tidak ada request.
-  router.get("/custom-commands/:id/listen", async (req, res) => {
-    req.on("close", () => !res.writableEnded && cancelWait(req.params.id));
-    const vars = await waitForHook(req.params.id, 50000);
-    if (res.writableEnded || req.destroyed) return;
-    vars ? res.json(vars) : res.status(204).end();
-  });
-
-  // Coba flow tanpa WhatsApp: output bot dikumpulkan & dikembalikan.
-  // Body: { steps, kind, args } untuk chat, atau { steps, kind, request: { body, query, headers, method } } untuk webhook
-  router.post("/custom-commands/test", async (req, res) => {
-    const { data, error } = customCommandFields({ trigger: "test", ...req.body });
-    if (error) return res.status(400).json({ message: error });
-    const output = [];
-    let vars;
-    if (data.kind === "schedule") {
-      vars = { trigger: data.trigger, now: nowVars() };
-    } else if (data.kind === "group") {
-      const pesan = String(req.body.args ?? "");
-      vars = { grup: "120363000000000000@g.us", nomor: "628000000000", nama: "Tester", pesan, tipe: "conversation", now: nowVars(), trigger: data.trigger };
-    } else if (data.kind === "webhook") {
-      const r = req.body.request ?? {};
-      vars = { body: r.body ?? {}, query: r.query ?? {}, headers: r.headers ?? {}, method: r.method ?? "POST", trigger: data.trigger };
-    } else {
-      const prep = prepareVars(data, String(req.body.args ?? "").trim(), {
-        nomor: "628000000000",
-        sender: "628000000000@s.whatsapp.net",
-        nama: "Tester",
-      });
-      if (prep.usage) return res.json({ output: [{ type: "reply", text: prep.usage }], vars: {}, trace: [] });
-      vars = prep.vars;
-    }
-    const trace = [];
-    try {
-      await runFlow(JSON.parse(data.steps), vars, {
-        reply: (text, to) => output.push({ type: "reply", text, to: to && toJid(to) }),
-        image: (url, caption, to) => output.push({ type: "image", url, caption, to: to && toJid(to) }),
-        react: (emoji) => output.push({ type: "react", emoji }),
-        respond: (status, body) => output.push({ type: "respond", status, body }),
-        log: (lines) => output.push({ type: "log", lines }),
-      }, trace);
-      res.json({ output, vars, trace });
-    } catch (e) {
-      res.json({ output, vars, trace, error: e.message });
-    }
   });
 
   return router;

@@ -3,10 +3,11 @@ const processed = new Map();
 
 /**
  * Cegah pesan yang sama diproses dua kali.
+ * Per akun: satu pesan grup bisa diterima beberapa bot sekaligus.
  * @returns true kalau pesan ini sudah pernah diproses
  */
-export const isDuplicate = (msg) => {
-  const key = `${msg.key.remoteJid}_${msg.key.id}_${msg.messageTimestamp}`;
+export const isDuplicate = (msg, account = "") => {
+  const key = `${account}_${msg.key.remoteJid}_${msg.key.id}_${msg.messageTimestamp}`;
   if (processed.has(key)) {
     console.log(`[DEDUPE] Skipping duplicate message: ${msg.key.id}`);
     return true;

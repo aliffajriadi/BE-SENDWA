@@ -26,7 +26,7 @@ export const hookRoutes = ({ getSock, getStatus }) => {
     }
     const vars = webhookVars(req, cmd.trigger);
     if (captureHook(cmd.id, vars)) return res.json({ ok: true, test: true, message: "Request tes diterima editor" });
-    if (getStatus().state !== "open") return res.status(503).json({ ok: false, message: "Bot WhatsApp sedang offline" });
+    if (getStatus(cmd.account_id).state !== "open") return res.status(503).json({ ok: false, message: "Bot WhatsApp sedang offline" });
     await runWebhook(cmd, vars, res, getSock);
   });
 

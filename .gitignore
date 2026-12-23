@@ -8,6 +8,7 @@ node_modules/
 
 
 auth/
+auth-users/
 
 # Ignore log file
 npm-debug.log

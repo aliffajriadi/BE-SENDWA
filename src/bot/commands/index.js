@@ -25,3 +25,6 @@ export const commands = [
   ...learning,
   ...custom,
 ];
+
+/** Bot milik user panel: hanya info grup & custom command buatannya. */
+export const accountCommands = [...general.filter((c) => c.name === "grub"), ...custom];

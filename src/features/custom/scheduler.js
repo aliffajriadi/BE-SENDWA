@@ -24,12 +24,13 @@ export const startScheduler = ({ getSock, getStatus }) => {
       for (const { id } of due) {
         if (running.has(id)) continue;
         const cmd = await prisma.customCommand.findUnique({ where: { id } });
-        if (getStatus().state !== "open") {
+        if (!cmd) continue; // baru saja dihapus
+        if (getStatus(cmd.account_id).state !== "open") {
           console.log(`Jadwal ${cmd.trigger} dilewati: bot offline`);
           continue;
         }
         running.add(id);
-        runFlow(toGraph(JSON.parse(cmd.steps)), { trigger: cmd.trigger, now: nowVars(now) }, sendIo(getSock))
+        runFlow(toGraph(JSON.parse(cmd.steps)), { trigger: cmd.trigger, now: nowVars(now) }, sendIo(getSock, cmd.account_id))
           .catch((error) => console.error(`Jadwal ${cmd.trigger} gagal:`, error.message))
           .finally(() => running.delete(id));
       }

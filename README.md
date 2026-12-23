@@ -35,7 +35,7 @@ src/
 ├── api/
 │   ├── server.js         Express app
 │   ├── middleware/       autentikasi API key
-│   └── routes/           message, payment webhook, token, verifikasi, admin
+│   └── routes/           message, payment webhook, token, verifikasi, admin, workflow (admin & user panel)
 ├── web/admin/            dashboard admin (HTML/CSS/JS statis)
 ├── web/docs/             dokumentasi API verifikasi WA (/docs)
 ├── web/verify/           halaman verifikasi untuk user (/verify/:token)
@@ -74,7 +74,16 @@ Tambahkan `owner: true` untuk command khusus owner.
 | GET | `/api/v1/verifications/:id` | `x-api-key` project | Cek status verifikasi |
 | POST | `/api/v1/verifications/:id/simulate` | `x-api-key` project | Simulasi verifikasi berhasil (project sandbox saja) |
 | GET | `/api/public/verifications/:token` | – | Data halaman verifikasi publik `/verify/:token` |
-| * | `/api/admin/*` | `x-api-key` master | API dashboard admin |
+| * | `/api/admin/*` | `x-api-key` master | API dashboard admin (WhatsApp, command & tabel juga bisa dengan token sesi user panel) |
+
+## User panel (WhatsApp sendiri)
+
+Admin membuat akun di dashboard → **User Panel**. User login di `/admin` dengan username + password, menu **WhatsApp** → scan QR, lalu membuat command dan tabel sendiri. Datanya terpisah per akun.
+
+- Bot milik user hanya menjalankan workflow buatannya dan `!grub`; command bawaan (`.tiktok`, confess, pembayaran, verifikasi) hanya di bot utama.
+- Node **Hit API** dan gambar milik user tidak bisa mengakses alamat internal server.
+- Kredensial WhatsApp tersimpan di `auth-users/<id akun>` dan tersambung lagi otomatis saat server restart.
+- Mengganti `API_KEY` atau password akun membuat user harus login ulang.
 
 ## Verifikasi WhatsApp (reverse OTP)
 

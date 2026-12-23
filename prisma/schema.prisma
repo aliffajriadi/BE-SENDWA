@@ -84,11 +84,23 @@ model Verification {
   @@map("verifications")
 }
 
+// User panel web: dibuat admin, punya WhatsApp, command, dan tabel sendiri
+model Account {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  password  String   // scrypt "salt:hash"
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@map("accounts")
+}
+
 // Command bot yang dibuat dari dashboard admin (tanpa ubah kode)
 model CustomCommand {
   id          String   @id @default(cuid())
   kind        String   @default("chat") // "chat" (!custom), "webhook" (/api/hook/<hook_token>), "schedule" (cron)
-  trigger     String   @unique // satu kata lowercase, dipanggil lewat "!custom <trigger>"
+  account_id  String   @default("") // id Account pemilik, "" = admin
+  trigger     String   // unik per akun; satu kata lowercase, dipanggil lewat "!custom <trigger>"
   params      String   @default("") // nama parameter dipisah spasi, misal "id alasan" → {{id}}, {{alasan}}
   description String?
   usage       String?  // dibalas kalau argumen kosong (null = tetap jalan)
@@ -101,15 +113,17 @@ model CustomCommand {
   steps       String   // JSON graph flow, lihat features/custom/custom-command.js
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+  @@unique([account_id, trigger])
   @@map("custom_commands")
 }
 
-// Database mini untuk node "Database" di custom command (dipakai bersama semua command)
+// Database mini untuk node "Database" di custom command (dipakai bersama semua command satu akun)
 model CustomRow {
   id        Int      @id @default(autoincrement())
+  account_id String  @default("") // id Account pemilik, "" = admin
   table     String
   data      String   // JSON { kolom: nilai }, semua nilai teks
   createdAt DateTime @default(now())
-  @@index([table])
+  @@index([account_id, table])
   @@map("custom_rows")
 }

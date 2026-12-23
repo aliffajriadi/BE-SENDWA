@@ -22,9 +22,9 @@ export default [
     run: async (ctx) => {
       const legacy = /^custom(\s|$)/i.test(ctx.args);
       const [trigger, ...rest] = (legacy ? ctx.args.slice(6).trim() : ctx.args).split(/\s+/);
-      if (!trigger) return legacy && ctx.reply(listText(await listCustomTriggers()));
+      if (!trigger) return legacy && ctx.reply(listText(await listCustomTriggers(ctx.account)));
 
-      const cmd = await findCustomCommand(trigger.toLowerCase());
+      const cmd = await findCustomCommand(trigger.toLowerCase(), ctx.account);
       // "!xxx" yang bukan command tidak dibalas (bisa saja cuma pesan biasa di grup)
       if (!cmd) return legacy && ctx.reply(`Command *${trigger}* tidak ditemukan. Ketik *${LEGACY_PREFIX}* untuk lihat daftar.`);
       if (cmd.owner_only && !ctx.isOwner) return ctx.reply("Command ini khusus owner");

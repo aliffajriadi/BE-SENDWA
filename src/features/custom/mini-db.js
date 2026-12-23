@@ -1,7 +1,7 @@
 import prisma from "../../config/db.js";
 import { nowVars } from "./cron.js";
 
-/** Penyimpanan node "Database": baris JSON per nama tabel, dipakai bersama semua custom command. */
+/** Penyimpanan node "Database": baris JSON per nama tabel, dipakai bersama semua custom command satu akun ("" = admin). */
 export const DB_OPS = ["insert", "select", "update", "delete"];
 export const TABLE_RE = /^\w{1,32}$/;
 export const AUTO_COLS = ["id", "dibuat"]; // diisi sistem, tidak bisa ditulis
@@ -23,12 +23,12 @@ const toData = (values) => {
  * Relasi: kolom "kategori_id" otomatis nyambung ke baris tabel "kategori" dengan id itu → row.kategori = { id, nama, ... }.
  * Hanya 1 tingkat. Tidak ditambahkan kalau baris tujuan tidak ada atau kolom "kategori" sudah dipakai.
  */
-const withRelations = async (rows) => {
+const withRelations = async (rows, account_id) => {
   const cols = new Set(rows.flatMap(Object.keys).filter((c) => TABLE_RE.test(c.slice(0, -3)) && c.endsWith("_id")));
   for (const col of cols) {
     const table = col.slice(0, -3);
     const ids = [...new Set(rows.map((r) => Number(r[col])).filter((id) => Number.isSafeInteger(id) && id > 0 && id < 2 ** 31))];
-    const found = await prisma.customRow.findMany({ where: { table, id: { in: ids } } });
+    const found = await prisma.customRow.findMany({ where: { account_id, table, id: { in: ids } } });
     const byId = new Map(found.map((r) => [r.id, toRow(r)]));
     for (const r of rows) {
       const target = byId.get(Number(r[col]));
@@ -50,8 +50,8 @@ const group = (rows, col) => {
 };
 
 /** Daftar tabel yang punya isi: [{ name, count }] */
-export const listTables = async () =>
-  (await prisma.customRow.groupBy({ by: ["table"], _count: true, orderBy: { table: "asc" } })).map((t) => ({ name: t.table, count: t._count }));
+export const listTables = async (account_id = "") =>
+  (await prisma.customRow.groupBy({ by: ["table"], where: { account_id }, _count: true, orderBy: { table: "asc" } })).map((t) => ({ name: t.table, count: t._count }));
 
 /** Validasi data baris dari dashboard. Mengembalikan pesan error atau null. */
 export const rowError = (data) => {
@@ -68,7 +68,7 @@ export const rowError = (data) => {
 let queue = Promise.resolve();
 
 /**
- * @param {{ op: string, table: string, limit?: number, match?(row): boolean, set?(row): object }} q
+ * @param {{ account?: string, op: string, table: string, limit?: number, match?(row): boolean, set?(row): object }} q
  * @returns {Promise<{ count: number, rows: object[] }>}  baris yang kena operasi, terbaru dulu (rows dibatasi `limit`)
  */
 export const runDb = (q) => {
@@ -77,12 +77,12 @@ export const runDb = (q) => {
   return result;
 };
 
-const exec = async ({ op, table, limit = 50, match = () => true, set, groupBy }) => {
+const exec = async ({ account: account_id = "", op, table, limit = 50, match = () => true, set, groupBy }) => {
   if (op === "insert") {
-    if ((await prisma.customRow.count({ where: { table } })) >= MAX_ROWS) throw new Error(`Database: tabel "${table}" penuh (maks ${MAX_ROWS} baris)`);
-    return { count: 1, rows: [toRow(await prisma.customRow.create({ data: { table, data: toData(set({})) } }))] };
+    if ((await prisma.customRow.count({ where: { account_id, table } })) >= MAX_ROWS) throw new Error(`Database: tabel "${table}" penuh (maks ${MAX_ROWS} baris)`);
+    return { count: 1, rows: [toRow(await prisma.customRow.create({ data: { account_id, table, data: toData(set({})) } }))] };
   }
-  const all = await prisma.customRow.findMany({ where: { table }, orderBy: { id: "desc" } });
+  const all = await prisma.customRow.findMany({ where: { account_id, table }, orderBy: { id: "desc" } });
   let hit = all.filter((r) => match(toRow(r)));
   if (op === "update") {
     hit = hit.map((r) => ({ ...r, data: toData({ ...JSON.parse(r.data), ...set(toRow(r)) }) }));
@@ -91,5 +91,5 @@ const exec = async ({ op, table, limit = 50, match = () => true, set, groupBy })
   if (op === "delete") await prisma.customRow.deleteMany({ where: { id: { in: hit.map((r) => r.id) } } });
   if (groupBy) hit = group(hit.map(toRow), groupBy);
   const rows = hit.slice(0, limit).map((r) => (groupBy ? r : toRow(r)));
-  return { count: hit.length, rows: op === "select" ? await withRelations(rows) : rows };
+  return { count: hit.length, rows: op === "select" ? await withRelations(rows, account_id) : rows };
 };

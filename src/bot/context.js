@@ -30,7 +30,7 @@ export const resolveSender = async (sock, key) => {
  * - `pesan` : teks lowercase, dipakai untuk mencocokkan command
  * - `args`  : teks setelah command, case asli (diisi oleh router)
  */
-export const buildContext = async (sock, msg) => {
+export const buildContext = async (sock, msg, account = "") => {
   const m = msg.message;
   const { type, text } = extractText(m);
   const sender = await resolveSender(sock, msg.key);
@@ -41,6 +41,7 @@ export const buildContext = async (sock, msg) => {
   return {
     sock,
     msg,
+    account, // id akun panel pemilik nomor bot, "" = bot utama
     m,
     jid,
     sender,
@@ -59,6 +60,7 @@ export const buildContext = async (sock, msg) => {
 
     /** Profil user dari DB (di-cache per pesan). */
     async getProfile() {
+      if (account) return { nama: msg.pushName }; // tabel users hanya milik bot utama
       if (cachedProfile === undefined) cachedProfile = await profile(this.nomor);
       return cachedProfile;
     },
