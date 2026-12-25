@@ -41,7 +41,7 @@ Nama `custom`, `grub`, dan `grup` tidak boleh dipakai untuk `chat`.
 | `schedule` | Sesuai cron | `{{now.…}}` |
 | `webhook` | Aplikasi lain memanggil URL-nya | `{{body.x}}`, `{{query.x}}`, `{{headers.x}}`, `{{method}}` |
 
-- `now` berisi `jam` (07:00), `tanggal` (25/12/2026), `hari` (Senin…Minggu), `tahun`, `bulan`, `tgl`, `unix` (detik). **Tidak tersedia di `chat` dan `webhook`.**
+- `now` berisi `jam` (07:00), `tanggal` (25/12/2026), `hari` (Senin…Minggu), `tahun`, `bulan`, `tgl`, `unix` (detik). Tersedia di semua pemicu.
 - Parameter `chat` ditulis `{nama}` di `trigger` (satu kurung) dan dibaca `{{nama_parameter}}` di node (dua kurung). Parameter terakhir mengambil semua sisa teks. Semua parameter wajib diisi pengirim.
 - Nama yang sudah dipakai sistem, jangan dipakai untuk parameter atau variabel: `args`, `argv`, `nomor`, `sender`, `nama`, `trigger`, `body`, `query`, `headers`, `method`, `now`. Untuk `group`, hindari juga `pesan`, `grup`, `tipe`.
 - `group`: hampir selalu mulai dengan node `if`, supaya bot tidak membalas semua pesan.

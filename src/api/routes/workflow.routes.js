@@ -199,7 +199,7 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
       vars = { grup: "120363000000000000@g.us", nomor: "628000000000", nama: "Tester", pesan, tipe: "conversation", now: nowVars(), trigger: data.trigger };
     } else if (data.kind === "webhook") {
       const r = req.body.request ?? {};
-      vars = { body: r.body ?? {}, query: r.query ?? {}, headers: r.headers ?? {}, method: r.method ?? "POST", trigger: data.trigger };
+      vars = { body: r.body ?? {}, query: r.query ?? {}, headers: r.headers ?? {}, method: r.method ?? "POST", now: nowVars(), trigger: data.trigger };
     } else {
       const prep = prepareVars(data, String(req.body.args ?? "").trim(), {
         nomor: "628000000000",

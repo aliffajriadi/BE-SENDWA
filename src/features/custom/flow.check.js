@@ -81,6 +81,11 @@ for (const c of examples) assert.equal(customCommandFields(c).error, undefined, 
 for (const name of [...STEP_TYPES, ...KINDS]) assert.ok(guide.includes(`| \`${name}\` |`), name);
 console.log("ok (panduan AI)");
 
+// ── {{now}} ada di semua pemicu ──
+import { prepareVars, webhookVars } from "./custom-command.js";
+assert.ok(prepareVars({ trigger: "a", params: "" }, "", {}).vars.now.unix);
+assert.ok(webhookVars({ headers: {}, method: "GET" }, "a").now.unix);
+
 // ── Tag orang ──
 import { textContent } from "./custom-command.js";
 assert.deepEqual(textContent("PIC: @6281234567890 & @6289876543210, a@6281234567890 @Poppy @123").mentions, ["6281234567890@s.whatsapp.net", "6289876543210@s.whatsapp.net"]);

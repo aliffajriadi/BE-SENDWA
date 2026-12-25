@@ -1094,11 +1094,12 @@ const NODE_TYPES = {
 // Nama variabel hasil kalau "Simpan ke variabel" dikosongkan
 const SAVE_AS = { http: "res", code: "out", db: "db" };
 const outPorts = (type) => (type === "if" ? 2 : type === "stop" ? 0 : 1);
+const NOW_VARS = [["now.jam", "jam WIB"], ["now.tanggal", "dd/mm/yyyy"], ["now.hari", "Senin…Minggu"], ["now.unix", "detik sekarang"]];
 const BASE_VARS = {
-  chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"]],
-  webhook: [["body", "isi request"], ["query", "parameter URL"], ["headers", "header request"], ["method", "GET/POST"]],
-  schedule: [["now.jam", "jam WIB"], ["now.tanggal", "dd/mm/yyyy"], ["now.hari", "Senin…Minggu"], ["now.unix", "detik sekarang"]],
-  group: [["pesan", "isi pesan"], ["nama", "nama pengirim"], ["nomor", "nomor pengirim"], ["grup", "ID grup"], ["tipe", "jenis pesan"], ["now.unix", "detik sekarang"]],
+  chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"], ...NOW_VARS],
+  webhook: [["body", "isi request"], ["query", "parameter URL"], ["headers", "header request"], ["method", "GET/POST"], ...NOW_VARS],
+  schedule: NOW_VARS,
+  group: [["pesan", "isi pesan"], ["nama", "nama pengirim"], ["nomor", "nomor pengirim"], ["grup", "ID grup"], ["tipe", "jenis pesan"], ...NOW_VARS],
 };
 // Trigger yang punya chat asal: balasan tanpa "Kirim ke" kembali ke chat itu
 const hasChat = () => ["chat", "group"].includes(ccKind);

@@ -2,7 +2,7 @@ import axios from "axios";
 import crypto from "node:crypto";
 import prisma from "../../config/db.js";
 import { runCode } from "./code-sandbox.js";
-import { parseCron } from "./cron.js";
+import { nowVars, parseCron } from "./cron.js";
 import { SAFE_AXIOS, imageSource } from "./safe-fetch.js";
 import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
 
@@ -16,6 +16,8 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  *   schedule jadwal cron WIB di kolom `schedule` (lihat cron.js) → {{now.jam}}, {{now.tanggal}}, {{now.hari}}.
  *   group    setiap pesan di grup mana pun yang ada bot-nya (lihat group-trigger.js)
  *            → {{grup}}, {{nomor}}, {{nama}}, {{pesan}}, {{tipe}}, {{now.unix}}. Balasan default ke grup itu.
+ *
+ * Semua jenis juga punya {{now.jam}}, {{now.tanggal}}, {{now.unix}}, dst. (WIB)
  *
  * Flow = graph { nodes, edges } dari editor drag & drop. Jalan mulai dari node "trigger"
  * mengikuti garis. Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
@@ -400,7 +402,7 @@ export const prepareVars = (cmd, args, { nomor, sender, nama }) => {
   const missing = params.length ? argv.length < params.length : cmd.usage && !args;
   if (missing) return { usage: usageText(cmd) };
 
-  const vars = { args, argv, nomor, sender, nama: nama ?? "", trigger: cmd.trigger };
+  const vars = { args, argv, nomor, sender, nama: nama ?? "", now: nowVars(), trigger: cmd.trigger };
   params.forEach((p, i) => (vars[p] = i === params.length - 1 ? argv.slice(i).join(" ") : argv[i]));
   return { vars };
 };
@@ -413,6 +415,7 @@ export const webhookVars = (req, trigger) => ({
   query: { ...req.query },
   headers: Object.fromEntries(Object.entries(req.headers).filter(([k]) => !HIDDEN_HEADERS.includes(k))),
   method: req.method,
+  now: nowVars(),
   trigger,
 });
 
