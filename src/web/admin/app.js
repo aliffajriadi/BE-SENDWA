@@ -165,6 +165,7 @@ $("#themeBtn").addEventListener("click", () => {
 syncThemeIcon();
 
 /* ═══════════════ Navigation ═══════════════ */
+$$(".nav-item").forEach((b) => (b.title = b.textContent)); // di editor sidebar tinggal ikon
 function setView(view) {
   const allowed = (v) => VIEWS[v] && (isAdmin ? !VIEWS[v].tenant : ["home", "wa", "custom", "ccedit", "tables", "docs"].includes(v));
   if (!allowed(view)) view = isAdmin ? "overview" : "home";
@@ -1026,17 +1027,18 @@ return {
   total: items.length,
   teks: items.slice(0, 10).map((t, i) => \`\${i + 1}. \${t.title}\`).join("\\n"),
 };`;
+const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
 const NODE_TYPES = {
-  trigger: { icon: "⚡", label: "Trigger", fields: [] },
+  trigger: { icon: icon("bolt"), label: "Trigger", fields: [] },
   reply: {
-    icon: "💬",
+    icon: icon("chat"),
     label: "Balas teks",
     fields: [["text", "Pesan", "textarea", "Task {{id}} berhasil dihapus ✅"], TO_FIELD],
-    hint: `Daftar dari array: <code>{{#each res.data}}{{@no}}. {{title}}{{/each}}</code> · opsi <code>limit=10</code>, <code>where="{{done}} == true"</code>, <code>{{else}}</code> kalau kosong. Filter: <code>|count</code> <code>|join:, </code> <code>|yesno:✅,⏳</code> <code>|rupiah</code>.`,
+    hint: `Daftar dari array: <code>{{#each res.data}}{{@no}}. {{title}}{{/each}}</code> · opsi <code>limit=10</code>, <code>where="{{done}} == true"</code>, <code>{{else}}</code> kalau kosong. Filter: <code>|count</code> <code>|join:, </code> <code>|yesno:✅,⏳</code> <code>|rupiah</code>. Tag orang: <code>@{{nomor}}</code> atau <code>@628xxx</code>.`,
     snippet: true,
   },
   http: {
-    icon: "🌐",
+    icon: icon("globe"),
     label: "Hit API",
     fields: [
       ["method", "Method", ["GET", "POST", "PUT", "PATCH", "DELETE"]],
@@ -1047,25 +1049,25 @@ const NODE_TYPES = {
     ],
   },
   code: {
-    icon: "💻",
+    icon: icon("code"),
     label: "Code (JavaScript)",
     fields: [["code", "Kode", "code", ""], ["save_as", "Simpan return ke variabel", "input", "out"]],
     hint: "Pakai <code>vars</code> untuk membaca variabel, <code>return</code> untuk hasilnya → <code>{{out.xxx}}</code>. <code>console.log()</code> tampil di panel Tes. Tanpa internet, file, atau require; batas 1 detik.",
   },
   if: {
-    icon: "🔀",
+    icon: icon("split"),
     label: "Kondisi IF",
     fields: [["cond", "Kondisi", "input", "{{res.status}} == 200"]],
     hint: "Contoh: <code>{{res.ok}}</code> · <code>!{{res.ok}}</code> · <code>{{res.status}} == 200</code> · <code>{{n}} > 5</code> · <code>{{args}} contains halo</code>. Titik atas = <b>ya</b>, bawah = <b>tidak</b>.",
   },
   set: {
-    icon: "📝",
+    icon: icon("var"),
     label: "Set variabel",
     fields: [["name", "Nama variabel", "input", "total"], ["value", "Nilai", "textarea", "{{harga * jumlah}}"]],
     hint: "Bisa hitungan: <code>{{harga * jumlah + 1000}}</code>. Operator <code>+ - * x / %</code> dan kurung; variabel kosong dihitung 0. Bisa dipakai di semua kolom, juga dengan filter: <code>{{harga * 2 | rupiah}}</code>.",
   },
   db: {
-    icon: "🗄️",
+    icon: icon("db"),
     label: "Database",
     fields: [
       ["op", "Operasi", ["insert", "select", "update", "delete"]],
@@ -1078,16 +1080,16 @@ const NODE_TYPES = {
     ],
     hint: `Tabel dibuat otomatis dan dipakai bersama semua command kamu. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Kelompokkan <code>nomor</code>: satu baris per nomor + <code>{{total}}</code>, terbanyak dulu (cocok untuk ranking). Waktu: simpan <code>waktu = {{now.unix}}</code>, lalu filter <code>waktu &gt;= {{now.unix - 3600}}</code> = 1 jam terakhir. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
   },
-  image: { icon: "🖼️", label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
-  react: { icon: "😀", label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: ["chat", "group"] },
+  image: { icon: icon("image"), label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
+  react: { icon: icon("smile"), label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: ["chat", "group"] },
   respond: {
-    icon: "↩️",
+    icon: icon("reply"),
     label: "Respon webhook",
     fields: [["status", "Status HTTP", "input", "200"], ["body", "Body (JSON atau teks)", "textarea", '{"ok": true, "total": {{out.total}}}']],
     hint: "Balasan ke aplikasi yang memanggil webhook. Pemanggil menunggu sampai node ini (maks 15 detik).",
     kind: "webhook",
   },
-  stop: { icon: "⛔", label: "Berhenti", fields: [], hint: "Flow langsung selesai di sini." },
+  stop: { icon: icon("stop"), label: "Berhenti", fields: [], hint: "Flow langsung selesai di sini." },
 };
 // Nama variabel hasil kalau "Simpan ke variabel" dikosongkan
 const SAVE_AS = { http: "res", code: "out", db: "db" };
@@ -1167,7 +1169,7 @@ const requiredFields = (type, d) => {
   const op = d.op || "insert";
   return [["table", "Nama tabel"], ...(["insert", "update"].includes(op) ? [["data", "Data"]] : []), ...(["update", "delete"].includes(op) ? [["where", "Filter"]] : [])];
 };
-const KIND_ICON = { webhook: "🪝", schedule: "⏰", group: "👥" };
+const KIND_ICON = { webhook: icon("link"), schedule: icon("clock"), group: icon("users") };
 const kindLabel = (k) => ({ webhook: "Webhook", schedule: "Jadwal", group: "Pesan grup" })[k] ?? "Pesan WA";
 // [kolom, pesan] kalau node belum bisa dipakai, null kalau lengkap
 const nodeProblem = (type, d) => {
@@ -1182,7 +1184,7 @@ const incomplete = (type, d) => Boolean(nodeProblem(type, d));
 
 const nodeSummary = (type, d) =>
   ({
-    trigger: { webhook: `🪝 webhook ${triggerWord()}`, schedule: `⏰ ${$("#ccCron").value.trim() || "jadwal belum diisi"}`, group: "👥 setiap pesan grup" }[ccKind] ?? `!${triggerWord()}`,
+    trigger: { webhook: `Webhook ${triggerWord()}`, schedule: `Jadwal ${$("#ccCron").value.trim() || "belum diisi"}`, group: "Setiap pesan grup" }[ccKind] ?? `!${triggerWord()}`,
     http: `${d.method || "GET"} ${d.url || "…"}`,
     code: String(d.code ?? "").split("\n").find((l) => l.trim() && !l.trim().startsWith("//")),
     respond: `${d.status || 200} ${d.body ?? ""}`,
@@ -1196,7 +1198,7 @@ const nodeSummary = (type, d) =>
   })[type] || "Belum diatur";
 
 const nodeInner = (type, d) =>
-  `<span class="fx-ico">${NODE_TYPES[type].icon}</span><div class="fx-txt"><b>${NODE_TYPES[type].label}${incomplete(type, d) ? ' <span title="Belum lengkap">⚠️</span>' : ""}</b><small class="fx-sum">${esc(nodeSummary(type, d))}</small></div>`;
+  `<span class="fx-ico">${NODE_TYPES[type].icon}</span><div class="fx-txt"><b>${NODE_TYPES[type].label}${incomplete(type, d) ? ' <span class="fx-warn" title="Belum lengkap">!</span>' : ""}</b><small class="fx-sum">${esc(nodeSummary(type, d))}</small></div>`;
 
 let dirty = false;
 let loading = false; // event Drawflow saat memuat graph tidak dihitung sebagai perubahan
@@ -1251,6 +1253,7 @@ function addNode(type, x, y, data = {}) {
 const refreshNode = (id) => {
   const n = df.drawflow.drawflow.Home.data[id];
   $(`#node-${id} .fx-node`).innerHTML = nodeInner(n.name, n.data);
+  df.updateConnectionNodes(`node-${id}`); // tinggi node bisa berubah, garis ikut
 };
 
 function loadGraph(g) {
@@ -1375,7 +1378,7 @@ const toolbar = (key) => {
   const wa = [["*", "<b>B</b>", "Tebal (Ctrl+B)"], ["_", "<i>I</i>", "Miring (Ctrl+I)"], ["~", "<s>S</s>", "Coret"], ["```", "&lt;/&gt;", "Monospace"]];
   return `<div class="fx-tools">${(["text", "caption"].includes(key) ? wa : [])
     .map(([w, html, title]) => `<button type="button" data-wrap="${w}" title="${title}" aria-label="${title}">${html}</button>`)
-    .join("")}<button type="button" data-calc title="Sisipkan hitungan + - * / %">🧮 Hitung</button></div>`;
+    .join("")}<button type="button" data-calc title="Sisipkan hitungan + - * / %">Hitung</button></div>`;
 };
 
 function openDrawer(id) {
@@ -1399,29 +1402,40 @@ function openDrawer(id) {
           const input = Array.isArray(kind)
             ? `<select class="select select-field" data-f="${key}">${kind.map((o) => `<option ${o === (n.data[key] || kind[0]) ? "selected" : ""}>${o}</option>`).join("")}</select>`
             : kind === "code"
-              ? `<textarea rows="16" data-f="${key}" class="mono code-field" spellcheck="false" autocapitalize="off">${v}</textarea>`
+              ? `<textarea data-f="${key}" aria-label="Kode JavaScript">${v}</textarea>`
               : kind === "textarea"
               ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body", "data", "where"].includes(key) ? "mono" : ""}">${v}</textarea>${toolbar(key)}`
               : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind === "group" ? "kosong = balas ke grup · 08xxx · 1203…@g.us" : key === "to" && !hasChat() ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond", "table"].includes(key) ? "mono" : ""}" />`;
           const required = requiredFields(n.name, n.data).some(([k]) => k === key) || (key === "to" && !hasChat());
           const lbl = key === "to" && !hasChat() ? "Kirim ke (nomor / grup)" : label;
+          if (kind === "code") return codeBox(input);
           return `<label class="field"><span>${lbl}${required ? ' <small class="muted">wajib</small>' : ""}</span>${input}</label>`;
         })
         .join("") +
-      (def.snippet ? `<div><button type="button" class="btn btn-ghost btn-sm" data-snippet>🔁 Sisipkan loop daftar</button></div>` : "") +
-      (n.name === "db" ? `<div><button type="button" class="btn btn-ghost btn-sm" data-db-view>👁 Lihat isi tabel</button><div class="db-view" id="ccDbView"></div></div>` : "") +
+      (def.snippet ? `<div><button type="button" class="btn btn-ghost btn-sm" data-snippet>Sisipkan loop daftar</button></div>` : "") +
+      (n.name === "db" ? `<div><button type="button" class="btn btn-ghost btn-sm" data-db-view>Lihat isi tabel</button><div class="db-view" id="ccDbView"></div></div>` : "") +
       (def.hint ? `<p class="muted cc-hint">${def.hint}</p>` : "");
   }
+  $("#ccDrawer").hidden = false;
+  $("#ccBody").classList.add("has-drawer");
+  codeEd = n.name === "code" ? mountCode(id) : null;
+  renderNodeOut();
+  renderVars(); // chip di node Code ditulis vars.x
+}
+
+// Dipisah dari openDrawer supaya setelah tes, kursor & undo di editor kode tidak hilang
+function renderNodeOut() {
+  const n = df.getNodeFromId(curNode);
   const key = n.name === "set" ? n.data.name : SAVE_AS[n.name] && (n.data.save_as || SAVE_AS[n.name]);
   const out = key ? lastVars?.[key] : undefined;
   $("#ccNodeOutBox").hidden = out === undefined;
   if (out !== undefined) $("#ccNodeOut").textContent = JSON.stringify(out, null, 2).slice(0, 5000);
-  $("#ccDrawer").hidden = false;
-  $("#ccBody").classList.add("has-drawer");
+  if (codeEd) showCodeError();
 }
 
 function closeDrawer() {
   curNode = null;
+  codeEd = null;
   $("#ccDrawer").hidden = true;
   $("#ccBody").classList.remove("has-drawer");
 }
@@ -1445,8 +1459,9 @@ function renderVars() {
   // Field dari request webhook yang tertangkap / body contoh
   const sample = ccKind === "webhook" ? lastRequest?.body : null;
   const fromBody = sample && typeof sample === "object" ? Object.keys(sample).slice(0, 12).map((k) => [`body.${k}`, "dari request"]) : [];
+  const inCode = Boolean(codeEd);
   $("#ccVars").innerHTML = [...params.map((p) => [p, "parameter"]), ...BASE_VARS[ccKind], ...fromBody, ...made]
-    .map(([v, hint]) => `<button type="button" class="var-chip ${hint === "parameter" ? "is-param" : ""}" data-var="${esc(v)}" title="${esc(hint)}">{{${esc(v)}}}</button>`)
+    .map(([v, hint]) => `<button type="button" class="var-chip ${hint === "parameter" ? "is-param" : ""}" data-var="${esc(v)}" title="${esc(hint)}">${esc(inCode ? codeVar(v) : `{{${v}}}`)}</button>`)
     .join("");
 }
 
@@ -1527,7 +1542,8 @@ function checkGraph() {
   markTrace();
   selectOnCanvas(bad.id);
   $(`#node-${bad.id}`).classList.add("fx-err");
-  if (field) $(`#ccNodeFields [data-f="${field}"]`)?.focus();
+  if (field === "code") codeEd?.focus();
+  else if (field) $(`#ccNodeFields [data-f="${field}"]`)?.focus();
   toast(`${NODE_TYPES[bad.name].label}: ${msg}`, "error");
   return false;
 }
@@ -1544,11 +1560,11 @@ function applyKind() {
   $("#ccSchedBox").hidden = ccKind !== "schedule";
   $("#ccGroupBox").hidden = ccKind !== "group";
   $$("#ccTrigPanel .fx-chat-only").forEach((el) => (el.hidden = !chat));
-  $("#ccSigPrefix").textContent = { webhook: "🪝 webhook", schedule: "⏰ jadwal", group: "👥 grup" }[ccKind] ?? "!";
+  $("#ccSigPrefix").textContent = { webhook: "webhook", schedule: "jadwal", group: "grup" }[ccKind] ?? "!";
   $("#ccTrigger").placeholder = { webhook: "notif-bayar", schedule: "sapa-pagi", group: "log-chat" }[ccKind] ?? "deletetask {id} {alasan}";
   $("#ccHookTest").hidden = hasChat();
   $("#ccTestBody").hidden = !hook;
-  $("#ccHookRun").textContent = hook ? "▶ Jalankan" : "▶ Jalankan sekarang";
+  $("#ccHookRun").textContent = hook ? "Jalankan" : "Jalankan sekarang";
   $("#ccChatInput").hidden = !hasChat();
   if (ccKind === "schedule") previewCron();
   $$("#ccAdd [data-add]").forEach((b) => (b.hidden = !allowedIn(NODE_TYPES[b.dataset.add])));
@@ -1564,7 +1580,6 @@ function applyKind() {
     `  -d '{"nomor": "08123456789", "pesan": "Halo dari webhook"}'`,
   ].join(" \\\n");
   liveNodes().forEach((n) => refreshNode(n.id)); // tanda ⚠️ ikut jenis trigger
-  if (curNode) openDrawer(curNode);
   renderParams();
 }
 
@@ -1594,7 +1609,7 @@ $("#ccListen").addEventListener("click", async () => {
   if (!editingCc || dirty) return toast("Simpan dulu perubahan sebelum menunggu request tes", "error");
   const btn = $("#ccListen");
   btn.disabled = true;
-  btn.textContent = "🎧 Menunggu request… (50 detik)";
+  btn.textContent = "Menunggu request… (50 detik)";
   $("#ccListenInfo").textContent = "Kirim request ke URL di atas sekarang. Request ini hanya ditangkap, flow tidak dijalankan.";
   try {
     const req = await api(`/custom-commands/${encodeURIComponent(editingCc.id)}/listen`);
@@ -1609,7 +1624,7 @@ $("#ccListen").addEventListener("click", async () => {
     $("#ccListenInfo").textContent = `Gagal: ${error.message}`;
   } finally {
     btn.disabled = false;
-    btn.textContent = "🎧 Tunggu request tes";
+    btn.textContent = "Tunggu request tes";
   }
 });
 $("#ccHookRun").addEventListener("click", runTest);
@@ -1646,7 +1661,8 @@ const openWord = (field) => {
   return inner === undefined || /^\s*[#/]\w*$/.test(inner) ? null : inner.match(/[\w.@]*$/)[0];
 };
 const insertVar = (field, name) => {
-  if (field.matches(".code-field")) return insertAt(field, `vars.${name}`.replace(/\.(\d+)/g, "[$1]"));
+  const cm = field.closest(".CodeMirror")?.CodeMirror;
+  if (cm) return cm.replaceSelection(codeVar(name)), cm.focus();
   const word = openWord(field);
   if (word === null) return insertAt(field, `{{${name}}}`);
   const closed = /^[^{}]*\}\}/.test(field.value.slice(field.selectionEnd));
@@ -1660,7 +1676,7 @@ const varPaths = (v, prefix = "", depth = 0) =>
     : [];
 function showSuggest(field) {
   acBox.remove();
-  const word = field.matches(".code-field") ? null : openWord(field);
+  const word = openWord(field);
   if (word === null || /^\d/.test(word)) return;
   const q = word.toLowerCase();
   const names = new Set([...$$("#ccVars [data-var]").map((b) => b.dataset.var), ...varPaths(lastVars)]);
@@ -1726,14 +1742,93 @@ async function viewTable() {
     toast(error.message, "error");
   }
 }
-// Tab di editor kode = 2 spasi (bukan pindah fokus)
-$("#ccNodeFields").addEventListener("keydown", (e) => {
-  if (e.key === "Tab" && !e.shiftKey && e.target.matches(".code-field")) {
-    e.preventDefault();
-    insertAt(e.target, "  ");
-  }
+/* ── Editor kode (CodeMirror): node Code & Edit sebagai JSON ── */
+let codeEd = null; // editor node Code yang sedang terbuka
+let codeError = null; // { node, line, message } dari tes terakhir
+const codeVar = (name) => `vars.${name}`.replace(/\.(\d+)/g, "[$1]");
+const codeBox = (textarea) => `<div class="code-box">
+  <div class="code-bar"><span class="mono">JavaScript</span>
+    <button type="button" data-code="indent" title="Rapikan indentasi">${icon("indent")}<span class="hide-sm">Rapikan</span></button>
+    <button type="button" data-code="copy" title="Salin kode">${icon("copy")}<span class="hide-sm">Salin</span></button>
+    <button type="button" data-code="run" class="is-run" title="Jalankan tes (Ctrl+Enter)">${icon("play")}Tes</button></div>
+  ${textarea}</div>`;
+
+const makeEditor = (textarea, mode) =>
+  CodeMirror.fromTextArea(textarea, {
+    mode,
+    lineNumbers: true,
+    lineWrapping: true,
+    tabSize: 2,
+    matchBrackets: true,
+    autoCloseBrackets: true,
+    styleActiveLine: true,
+    viewportMargin: Infinity, // semua baris digambar supaya Ctrl+F browser menemukan semuanya
+    extraKeys: {
+      Tab: (cm) => cm.execCommand(cm.somethingSelected() ? "indentMore" : "insertSoftTab"),
+      "Shift-Tab": "indentLess",
+      "Ctrl-/": "toggleComment",
+      "Cmd-/": "toggleComment",
+    },
+  });
+
+/** Tandai baris yang salah + pesannya; hilang begitu isinya diubah. */
+function markLine(cm, line, message) {
+  if (line < 0 || line >= cm.lineCount()) return;
+  const note = document.createElement("div");
+  note.className = "cm-note";
+  note.textContent = message;
+  const mark = cm.addLineClass(line, "wrap", "cm-bad");
+  const widget = cm.addLineWidget(line, note);
+  const clear = () => {
+    cm.removeLineClass(mark, "wrap", "cm-bad");
+    widget.clear();
+    cm.off("change", clear);
+  };
+  cm.on("change", clear);
+  cm.scrollIntoView({ line, ch: 0 }, 60);
+  return clear;
+}
+
+let clearCodeError = null;
+function showCodeError() {
+  clearCodeError?.();
+  clearCodeError = codeError?.node === curNode ? markLine(codeEd, codeError.line, codeError.message) : null;
+}
+
+// Saran setelah "vars": nama variabel flow + isi hasil tes terakhir
+const hintVars = (cm) => {
+  const cur = cm.getCursor();
+  const typed = cm.getLine(cur.line).slice(0, cur.ch).match(/\bvars[\w.[\]]*$/)?.[0];
+  if (!typed) return null;
+  const names = new Set([...$$("#ccVars [data-var]").map((b) => b.dataset.var), ...varPaths(lastVars)].map(codeVar));
+  const list = [...names].filter((n) => n !== typed && n.toLowerCase().startsWith(typed.toLowerCase())).slice(0, 30);
+  return { list, from: { line: cur.line, ch: cur.ch - typed.length }, to: cur };
+};
+
+function mountCode(id) {
+  const cm = makeEditor($('#ccNodeFields [data-f="code"]'), "javascript");
+  clearCodeError = null; // milik editor sebelumnya
+  cm.on("change", () => {
+    df.drawflow.drawflow.Home.data[id].data.code = cm.getValue();
+    codeError = null;
+    refreshNode(id);
+    $(`#node-${id}`).classList.remove("fx-err");
+    markDirty();
+  });
+  cm.on("inputRead", (_, ch) => /[\w.]$/.test(ch.text.at(-1)) && cm.showHint({ hint: hintVars, completeSingle: false }));
+  cm.addKeyMap({ "Ctrl-Space": () => cm.showHint({ hint: hintVars, completeSingle: false }) });
+  return cm;
+}
+$("#ccNodeFields").addEventListener("click", (e) => {
+  const act = e.target.closest("[data-code]")?.dataset.code;
+  if (act === "run") openTest(true);
+  if (act === "copy") copyText(codeEd.getValue(), "Kode");
+  if (act === "indent") codeEd.operation(() => codeEd.eachLine((l) => codeEd.indentLine(l.lineNo())));
 });
-$("#ccNodeWide").addEventListener("click", () => $("#ccDrawer").classList.toggle("full"));
+$("#ccNodeWide").addEventListener("click", () => {
+  $("#ccDrawer").classList.toggle("full");
+  codeEd?.refresh();
+});
 
 /* ── Trigger jadwal: preset → cron ── */
 const DAYS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
@@ -1828,6 +1923,169 @@ $("#ccGrid").addEventListener("click", (e) => {
   if (el) openCcEditor(state.custom.find((c) => c.id === el.dataset.editCc));
 });
 $("#ccBack").addEventListener("click", () => setView("custom"));
+
+/* ── Ekspor / impor JSON ── */
+const toJson = (list) => {
+  // hook_token & hook_secret sengaja tidak ikut: file ini biasa dibagikan
+  const commands = list.map(({ kind, trigger, description, usage, cost, owner_only, schedule, steps }) => ({
+    kind, trigger, description, usage, cost, owner_only, schedule: kind === "schedule" ? schedule : undefined, steps,
+  }));
+  return JSON.stringify({ version: 1, commands }, null, 2);
+};
+
+function exportCommands(list, name) {
+  const url = URL.createObjectURL(new Blob([toJson(list)], { type: "application/json" }));
+  Object.assign(document.createElement("a"), { href: url, download: `${name}.json` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast("Diekspor. Cek dulu API key di node Hit API / Code sebelum file dibagikan");
+}
+
+const JSON_START = /\{\s*"/;
+function parseJson(text) {
+  try {
+    // Jawaban AI sering dibungkus kalimat / ```json: ambil dari `{ "` pertama sampai } terakhir
+    return JSON.parse(text.slice(text.search(JSON_START), text.lastIndexOf("}") + 1));
+  } catch (error) {
+    throw new Error(`JSON tidak valid: ${error.message}`);
+  }
+}
+
+/** Teks JSON → daftar command; throw dengan pesan untuk user kalau formatnya salah. */
+function parseCommands(text) {
+  const data = parseJson(text);
+  if (data?.version !== 1 || !Array.isArray(data.commands)) throw new Error('Format salah: harus berisi "version": 1 dan "commands"');
+  return data.commands;
+}
+
+async function importCommands(text) {
+  let commands;
+  try {
+    commands = parseCommands(text);
+  } catch (error) {
+    return error.message;
+  }
+  const failed = [];
+  for (const c of commands) {
+    try {
+      // Nonaktif dulu: jadwal & trigger grup dari file orang lain tidak boleh langsung jalan
+      await api("/custom-commands", { method: "POST", body: { ...c, active: false } });
+    } catch (error) {
+      failed.push(`${c?.trigger ?? "?"}: ${error.message}`);
+    }
+  }
+  const ok = commands.length - failed.length;
+  loadAll({ silent: true });
+  return [
+    `${ok} command diimpor${ok ? " (nonaktif, cek dulu lalu aktifkan di editor)" : ""}.`,
+    ...(failed.length ? [`${failed.length} dilewati → ${failed.join("; ")}`] : []),
+  ].join(" ");
+}
+
+/** Cek yang bisa merusak canvas; isi kolom node dicek saat simpan seperti biasa. */
+function graphError(steps) {
+  const { nodes, edges = [] } = steps ?? {};
+  if (!Array.isArray(nodes) || !Array.isArray(edges)) return 'steps harus berisi "nodes" dan "edges"';
+  const types = new Map();
+  for (const n of nodes) {
+    if (!Object.hasOwn(NODE_TYPES, n?.type)) return `Tipe node "${n?.type}" tidak dikenal`;
+    if (n.id === undefined || types.has(String(n.id))) return `ID node "${n.id}" kosong atau dipakai dua kali`;
+    types.set(String(n.id), n.type);
+  }
+  if (nodes.filter((n) => n.type === "trigger").length !== 1) return "Harus ada tepat 1 node trigger";
+  for (const e of edges) {
+    const [from, to] = [types.get(String(e?.from)), types.get(String(e?.to))];
+    if (!from || !to || from === "stop" || to === "trigger") return `Garis "${e?.from}" → "${e?.to}" tidak valid`;
+    if (!(from === "if" ? ["true", "false"] : ["out", undefined]).includes(e.port)) return `Port garis "${e.from}" → "${e.to}" harus ${from === "if" ? '"true" atau "false"' : '"out"'}`;
+  }
+  return null;
+}
+
+/** Ganti isi editor dengan satu command dari JSON (belum disimpan). */
+function applyJson(text) {
+  const commands = parseCommands(text);
+  if (commands.length !== 1) throw new Error("Editor ini hanya untuk 1 command. Untuk beberapa sekaligus, pakai Impor di daftar command");
+  const c = commands[0];
+  const kind = c?.kind ?? ccKind;
+  if (!Object.hasOwn(NEW_FLOW, kind)) throw new Error(`kind "${kind}" tidak dikenal`);
+  const error = graphError(c?.steps);
+  if (error) throw new Error(error);
+  // Yang tidak ditulis di JSON tetap seperti sebelumnya, supaya "khusus owner" / biaya tidak hilang diam-diam
+  for (const [key, sel] of [["trigger", "#ccTrigger"], ["description", "#ccDesc"], ["usage", "#ccUsage"], ["cost", "#ccCost"], ["schedule", "#ccCron"]]) {
+    if (c[key] !== undefined) $(sel).value = c[key] ?? "";
+  }
+  if (c.owner_only !== undefined) $("#ccOwner").checked = Boolean(c.owner_only);
+  ccKind = kind;
+  loadPreset();
+  loadGraph({
+    nodes: c.steps.nodes.map(({ id, type, x, y, ...data }) => ({
+      ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v !== null && typeof v === "object" ? JSON.stringify(v) : String(v ?? "")])),
+      id, type, x: Number(x) || 0, y: Number(y) || 0,
+    })),
+    edges: c.steps.edges ?? [],
+  });
+  closeDrawer();
+  applyKind();
+  renderVars();
+  markDirty();
+  requestAnimationFrame(fitView);
+}
+
+let jsonEd = null; // dibuat saat "Edit sebagai JSON" pertama dibuka
+let clearJsonError = null;
+$("#jsonForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  clearJsonError?.();
+  const text = jsonEd.getValue();
+  try {
+    applyJson(text);
+    $("#jsonModal").close();
+    toast("JSON diterapkan. Cek flow-nya, lalu Simpan");
+  } catch (error) {
+    $("#ccEditInfo").textContent = error.message;
+    // Nomor baris dari browser dihitung dari awal JSON, bukan awal teks (jawaban AI bisa berkalimat pembuka)
+    const line = error.message.match(/\bline (\d+)/)?.[1];
+    const skipped = text.slice(0, Math.max(0, text.search(JSON_START))).split("\n").length;
+    clearJsonError = line ? markLine(jsonEd, skipped + Number(line) - 2, "JSON salah di sekitar baris ini") : null;
+  }
+});
+$("#ccEditCopy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(jsonEd.getValue());
+    $("#ccEditInfo").textContent = "Disalin. Hapus API key asli sebelum ditempel ke AI.";
+  } catch {
+    $("#ccEditInfo").textContent = "Gagal menyalin, pilih teksnya lalu salin manual.";
+  }
+});
+
+$("#ccExport").addEventListener("click", () =>
+  state.custom.length ? exportCommands(state.custom.map((c) => ({ ...c, trigger: signature(c) })), "semua-command") : toast("Belum ada command untuk diekspor", "error"),
+);
+$("#ccImport").addEventListener("click", () => {
+  $("#importForm").reset();
+  $("#ccImportInfo").textContent = "";
+  $("#importModal").showModal();
+});
+$("#ccFile").addEventListener("change", async (e) => {
+  if (e.target.files[0]) $("#ccJson").value = await e.target.files[0].text();
+});
+$("#importForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("#ccImportOk").disabled = true;
+  $("#ccImportInfo").textContent = await importCommands($("#ccJson").value);
+  $("#ccImportOk").disabled = false;
+});
+async function copyGuide(file, info, extra = "") {
+  try {
+    const res = await fetch(file);
+    if (!res.ok) throw new Error();
+    const [head, tail] = (await res.text()).split("## Permintaan saya");
+    await navigator.clipboard.writeText(`${head}${extra}## Permintaan saya${tail}`);
+    info.textContent = "Panduan disalin. Tempel ke AI, lalu tulis permintaanmu di bawahnya.";
+  } catch {
+    info.textContent = "Gagal menyalin, pakai Unduh .md.";
+  }
+}
+$("#ccGuide").addEventListener("click", () => copyGuide("workflow-ai.md", $("#ccImportInfo")));
 $("#ccTrigger").addEventListener("input", renderParams);
 $("#ccForm").addEventListener("input", (e) => !e.target.closest("#ccTest") && markDirty());
 
@@ -1879,6 +2137,16 @@ $("#ccMenu").addEventListener("click", (e) => {
   hidePops();
   if (m === "settings") selectOnCanvas(liveNodes().find((n) => n.name === "trigger").id);
   if (m === "fit") fitView();
+  if (m === "json") {
+    $("#ccEditInfo").textContent = "";
+    $("#jsonModal").showModal();
+    jsonEd ??= makeEditor($("#ccEditJson"), { name: "javascript", json: true });
+    jsonEd.setValue(toJson([ccBody()]));
+    jsonEd.clearHistory();
+    jsonEd.refresh();
+    jsonEd.focus();
+  }
+  if (m === "export" && checkGraph()) exportCommands([ccBody()], `command-${triggerWord()}`);
 });
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".fx-menu, #ccPicker, .fx-plus")) hidePops();
@@ -1899,6 +2167,10 @@ $("#ccNodeFields").addEventListener("input", (e) => {
 $("#ccNodeDel").addEventListener("click", () => curNode && df.removeNodeId(`node-${curNode}`));
 $("#ccDrawerClose").addEventListener("click", unselect);
 
+function openTest(run) {
+  $("#ccTest").hidden = false;
+  if (run) runTest();
+}
 $("#ccTestToggle").addEventListener("click", () => {
   $("#ccTest").hidden = !$("#ccTest").hidden;
   if (!$("#ccTest").hidden) $("#ccTestArgs").focus();
@@ -1906,10 +2178,13 @@ $("#ccTestToggle").addEventListener("click", () => {
 $("#ccTestClose").addEventListener("click", () => ($("#ccTest").hidden = true));
 
 document.addEventListener("keydown", (e) => {
-  if (state.view !== "ccedit") return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+  if (state.view !== "ccedit" || e.defaultPrevented) return;
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !$("dialog[open]")) {
     e.preventDefault();
-    $("#ccForm").requestSubmit();
+    openTest(true);
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    $($("#jsonModal").open ? "#jsonForm" : "#ccForm").requestSubmit();
   } else if (e.key === "Escape") {
     if (!$("#ccPicker").hidden || !$("#ccMenu").hidden) hidePops();
     else if (!$("#ccDrawer").hidden) unselect();
@@ -1951,6 +2226,7 @@ async function runTest() {
   if (!checkGraph()) return;
   const hook = ccKind === "webhook";
   const btn = hasChat() ? $("#ccTestBtn") : $("#ccHookRun");
+  if (btn.disabled) return; // tes sebelumnya masih jalan
   const args = $("#ccTestArgs").value.trim();
   let request;
   if (hook) {
@@ -1967,6 +2243,7 @@ async function runTest() {
       ? `⏰ Jalankan sekarang (${$("#ccCron").value.trim()})`
       : `${$("#ccTestPrefix").textContent} ${args}`.trim();
   btn.disabled = true;
+  codeError = null;
   markTrace();
   $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble bot typing">mengetik…</div>`;
   try {
@@ -1978,7 +2255,9 @@ async function runTest() {
       (r.trace.length ? `<p class="chat-empty">Klik node yang menyala untuk melihat datanya.</p>` : "");
     markTrace(r.trace, Boolean(r.error));
     lastVars = r.vars;
-    if (curNode) openDrawer(curNode);
+    const bad = r.error?.match(/^Code baris (\d+): ([\s\S]*)/);
+    if (bad) codeError = { node: r.trace.at(-1).slice(1), line: bad[1] - 1, message: bad[2] };
+    if (curNode) renderNodeOut();
   } catch (error) {
     $("#ccChat").innerHTML = `<div class="bubble user">${esc(sent)}</div><div class="bubble error">❌ ${esc(error.message)}</div>`;
   } finally {
@@ -2183,6 +2462,71 @@ $("#tbBody").addEventListener("click", async (e) => {
 $("#tbDrop").addEventListener("click", async () => {
   const name = curTable;
   if (await confirmDialog("Hapus tabel?", `Semua isi tabel ${name} akan dihapus permanen, termasuk baris yang dibuat command.`)) deleteFromTable(tablePath(name), "Tabel dihapus");
+});
+
+/* ── Ubah massal lewat JSON ── */
+const OP_LABEL = { insert: ["Tambah", "badge-green"], update: ["Ubah", "badge-blue"], delete: ["Hapus", "badge-red"] };
+let bulkEd = null; // dibuat saat "Ubah massal" pertama dibuka
+let bulkOps = null; // operasi yang lolos Periksa; null = belum boleh diterapkan
+const setBulkOps = (ops) => {
+  bulkOps = ops;
+  $("#bulkApply").disabled = !ops;
+};
+
+async function runBulkOps(dry) {
+  const { results } = await api("/custom-db", { method: "POST", body: { operations: bulkOps, dry } });
+  $("#bulkInfo").innerHTML =
+    `<p><b>${dry ? "Belum disimpan. Yang akan terjadi:" : "Tersimpan:"}</b></p><ul class="bulk-list">` +
+    results
+      .map(({ op, table, count }) => `<li><span class="badge ${OP_LABEL[op][1]}">${OP_LABEL[op][0]}</span> ${num(count)} baris di <code>${esc(table)}</code>${count ? "" : ' <span class="danger-text">tidak ada yang cocok</span>'}</li>`)
+      .join("") +
+    "</ul>";
+}
+
+$("#tbBulk").addEventListener("click", () => {
+  $("#bulkInfo").textContent = "";
+  $("#bulkModal").showModal();
+  if (!bulkEd) {
+    bulkEd = makeEditor($("#bulkJson"), { name: "javascript", json: true });
+    bulkEd.on("change", () => setBulkOps(null)); // isi berubah: harus diperiksa ulang
+  }
+  bulkEd.setValue("");
+  setBulkOps(null);
+  bulkEd.refresh();
+  bulkEd.focus();
+});
+$("#bulkForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = bulkEd.getValue();
+  try {
+    const data = parseJson(text);
+    if (data?.version !== 1 || !Array.isArray(data.operations)) throw new Error('Format salah: harus berisi "version": 1 dan "operations"');
+    bulkOps = data.operations;
+    await runBulkOps(true);
+    setBulkOps(bulkEd.getValue() === text ? data.operations : null); // diedit selagi menunggu
+  } catch (error) {
+    setBulkOps(null);
+    $("#bulkInfo").textContent = error.message;
+  }
+});
+$("#bulkApply").addEventListener("click", async () => {
+  $("#bulkApply").disabled = true; // klik dua kali = data dobel
+  try {
+    await runBulkOps(false);
+    loadTables(bulkOps[0].table);
+  } catch (error) {
+    $("#bulkInfo").textContent = error.message;
+  }
+  setBulkOps(null);
+});
+$("#bulkGuide").addEventListener("click", async () => {
+  const list = await Promise.all(
+    tables.map(async ({ name }) => {
+      const { rows } = await api(`${tablePath(name)}?limit=50`);
+      return `- \`${name}\`: ${tableCols(rows).map((c) => `\`${c}\``).join(", ")}\n`;
+    }),
+  ).catch(() => []);
+  copyGuide("tabel-ai.md", $("#bulkInfo"), list.length ? `## Tabel saya saat ini\n\n${list.join("")}\n` : "");
 });
 
 /* ═══════════════ Dokumentasi API ═══════════════ */

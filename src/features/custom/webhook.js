@@ -1,4 +1,4 @@
-import { runFlow, toGraph, toJid } from "./custom-command.js";
+import { runFlow, textContent, toGraph, toJid } from "./custom-command.js";
 import { imageSource } from "./safe-fetch.js";
 import { sendMessageSafe } from "../../utils/whatsapp.js";
 
@@ -7,7 +7,7 @@ const RESPOND_TIMEOUT_MS = 15000;
 /** Output flow tanpa chat (webhook & jadwal): kirim ke tujuan di kolom "Kirim ke". */
 export const sendIo = (getSock, account) => ({
   account,
-  reply: (text, to) => text && sendMessageSafe(() => getSock(account), toJid(to), { text }, 2),
+  reply: (text, to) => text && sendMessageSafe(() => getSock(account), toJid(to), textContent(text), 2),
   image: async (url, caption, to) => sendMessageSafe(() => getSock(account), toJid(to), { image: await imageSource(url, account), caption }, 2),
   react: () => {},
 });

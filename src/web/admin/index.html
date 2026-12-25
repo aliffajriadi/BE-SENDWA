@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="vendor/drawflow.min.css" />
+  <link rel="stylesheet" href="vendor/codemirror.min.css" />
   <link rel="stylesheet" href="style.css" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%2310b981'/><path d='M9 16.5l4.5 4.5L23 11.5' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
   <script>
@@ -21,6 +22,26 @@
 <body>
   <!-- SVG icon sprite -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-chat" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5ZM9 10h7M9 14h4"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM3 12h18M12 3c3 3 3.5 6 3.5 9s-.5 6-3.5 9c-3-3-3.5-6-3.5-9S9 6 12 3Z"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+    <symbol id="i-split" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 12h5l5-6h7M8 12l5 6h7M17 3l3 3-3 3M17 15l3 3-3 3"/></symbol>
+    <symbol id="i-var" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 4H7a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h1M16 4h1a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-1M10 10l4 4m0-4-4 4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM8 14.5c1 1.3 2.3 2 4 2s3-.7 4-2M9 9.5h.01M15 9.5h.01"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 7 4 12l5 5M4 12h11a5 5 0 0 1 5 5v2"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M8 3h8l5 5v8l-5 5H8l-5-5V8zM9 9h6v6H9z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7v5l3 2"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7L12 7M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7L12 17"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M19 12H5m6-6-6 6 6 6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M5 12h.01M12 12h.01M19 12h.01"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v11m-5-5 5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-indent" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M11 12h9M11 18h9M4 10l3 2.5L4 15"/></symbol>
     <symbol id="i-logo" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.2 13.9c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .3-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.2-1.6-1.2-3s.8-2.1 1-2.4c.3-.3.6-.4.8-.4h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.2.2-.3.3-.1.6.2.3.8 1.4 1.8 2.2 1.2 1.1 2.2 1.4 2.5 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.3.7-.2l2 1c.3.1.5.2.6.3.1.2.1.8-.2 1.5Z"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
@@ -317,6 +338,8 @@
       <section class="view" data-view="custom" hidden>
         <div class="toolbar">
           <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="ccSearch" placeholder="Cari command atau deskripsi…" /></label>
+          <button class="btn btn-ghost" id="ccImport">Impor / buat pakai AI</button>
+          <button class="btn btn-ghost" id="ccExport">Ekspor semua</button>
           <button class="btn btn-primary" id="addCcBtn"><svg><use href="#i-plus"/></svg>Buat Command</button>
         </div>
         <details class="panel help cc-about" id="ccAbout">
@@ -368,6 +391,7 @@
         <div class="toolbar">
           <select class="select" id="tbSelect" aria-label="Pilih tabel"></select>
           <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="tbSearch" placeholder="Cari di tabel ini…" /></label>
+          <button class="btn btn-ghost" id="tbBulk">Ubah massal</button>
           <button class="btn btn-ghost" id="tbNew">Tabel baru</button>
           <button class="btn btn-primary" id="tbAdd"><svg><use href="#i-plus"/></svg>Tambah baris</button>
         </div>
@@ -385,19 +409,21 @@
       <section class="view" data-view="ccedit" hidden>
         <form id="ccForm" class="fx" novalidate>
           <div class="fx-bar">
-            <button type="button" class="icon-btn" id="ccBack" title="Kembali ke semua command" aria-label="Kembali">←</button>
+            <button type="button" class="icon-btn" id="ccBack" title="Kembali ke semua command" aria-label="Kembali"><svg><use href="#i-back"/></svg></button>
             <div class="cc-signature fx-sig"><span class="mono" id="ccSigPrefix">!</span><input id="ccTrigger" class="mono" placeholder="deletetask {id} {alasan}" autocomplete="off" spellcheck="false" aria-label="Format command" required /></div>
             <span class="fx-dirty" id="ccDirty" hidden>● <span class="hide-sm">Belum disimpan</span></span>
             <div class="fx-bar-actions">
               <label class="switch hide-sm" title="Command aktif di bot"><input type="checkbox" id="ccActive" checked /><span class="switch-track"></span><span>Aktif</span></label>
-              <button type="button" class="btn btn-ghost" id="ccTestToggle" title="Coba command">▶<span class="hide-sm"> Tes</span></button>
+              <button type="button" class="btn btn-ghost" id="ccTestToggle" title="Coba command (Ctrl+Enter)"><svg><use href="#i-play"/></svg><span class="hide-sm">Tes</span></button>
               <button type="submit" class="btn btn-primary" title="Simpan (Ctrl+S)"><svg><use href="#i-check"/></svg><span class="hide-sm">Simpan</span></button>
               <div class="fx-menu">
-                <button type="button" class="icon-btn" id="ccMenuBtn" aria-label="Menu lainnya" aria-haspopup="true">⋯</button>
+                <button type="button" class="icon-btn" id="ccMenuBtn" aria-label="Menu lainnya" aria-haspopup="true"><svg><use href="#i-dots"/></svg></button>
                 <div class="fx-pop" id="ccMenu" hidden>
-                  <button type="button" data-menu="settings">⚙️ Pengaturan command</button>
-                  <button type="button" data-menu="fit">⛶ Tampilkan semua node</button>
-                  <button type="button" data-menu="delete" id="ccDelete" class="danger-text">🗑️ Hapus command</button>
+                  <button type="button" data-menu="settings"><svg><use href="#i-gear"/></svg>Pengaturan command</button>
+                  <button type="button" data-menu="fit"><svg><use href="#i-fit"/></svg>Tampilkan semua node</button>
+                  <button type="button" data-menu="json"><svg><use href="#i-code"/></svg>Edit sebagai JSON</button>
+                  <button type="button" data-menu="export"><svg><use href="#i-download"/></svg>Ekspor JSON</button>
+                  <button type="button" data-menu="delete" id="ccDelete" class="danger-text"><svg><use href="#i-trash"/></svg>Hapus command</button>
                 </div>
               </div>
             </div>
@@ -407,18 +433,21 @@
             <div id="ccCanvas" tabindex="0"></div>
 
             <div class="fx-palette" id="ccAdd" aria-label="Daftar node">
-              <button type="button" class="fx-pal-toggle" id="ccPalToggle" aria-expanded="true"><b>＋ Node</b><span class="muted">▾</span></button>
+              <button type="button" class="fx-pal-toggle" id="ccPalToggle" aria-expanded="true"><b>Tambah node</b><svg><use href="#i-down"/></svg></button>
               <div class="fx-pal-list">
-                <button type="button" class="fx-pal t-reply" draggable="true" data-add="reply" title="Balas teks"><span class="fx-pal-ico">💬</span><span>Balas teks</span></button>
-                <button type="button" class="fx-pal t-http" draggable="true" data-add="http" title="Hit API"><span class="fx-pal-ico">🌐</span><span>Hit API</span></button>
-                <button type="button" class="fx-pal t-code" draggable="true" data-add="code" title="Code (JavaScript)"><span class="fx-pal-ico">💻</span><span>Code</span></button>
-                <button type="button" class="fx-pal t-if" draggable="true" data-add="if" title="Kondisi IF"><span class="fx-pal-ico">🔀</span><span>Kondisi IF</span></button>
-                <button type="button" class="fx-pal t-set" draggable="true" data-add="set" title="Set variabel"><span class="fx-pal-ico">📝</span><span>Set variabel</span></button>
-                <button type="button" class="fx-pal t-db" draggable="true" data-add="db" title="Database"><span class="fx-pal-ico">🗄️</span><span>Database</span></button>
-                <button type="button" class="fx-pal t-image" draggable="true" data-add="image" title="Gambar"><span class="fx-pal-ico">🖼️</span><span>Gambar</span></button>
-                <button type="button" class="fx-pal t-react" draggable="true" data-add="react" title="Reaksi"><span class="fx-pal-ico">😀</span><span>Reaksi</span></button>
-                <button type="button" class="fx-pal t-respond" draggable="true" data-add="respond" title="Respon webhook"><span class="fx-pal-ico">↩️</span><span>Respon webhook</span></button>
-                <button type="button" class="fx-pal t-stop" draggable="true" data-add="stop" title="Berhenti"><span class="fx-pal-ico">⛔</span><span>Berhenti</span></button>
+                <span class="fx-pal-group">Pesan</span>
+                <button type="button" class="fx-pal t-reply" draggable="true" data-add="reply" title="Balas teks"><span class="fx-pal-ico"><svg><use href="#i-chat"/></svg></span><span>Balas teks</span></button>
+                <button type="button" class="fx-pal t-image" draggable="true" data-add="image" title="Gambar"><span class="fx-pal-ico"><svg><use href="#i-image"/></svg></span><span>Gambar</span></button>
+                <button type="button" class="fx-pal t-react" draggable="true" data-add="react" title="Reaksi"><span class="fx-pal-ico"><svg><use href="#i-smile"/></svg></span><span>Reaksi</span></button>
+                <span class="fx-pal-group">Data</span>
+                <button type="button" class="fx-pal t-http" draggable="true" data-add="http" title="Hit API"><span class="fx-pal-ico"><svg><use href="#i-globe"/></svg></span><span>Hit API</span></button>
+                <button type="button" class="fx-pal t-db" draggable="true" data-add="db" title="Database"><span class="fx-pal-ico"><svg><use href="#i-db"/></svg></span><span>Database</span></button>
+                <button type="button" class="fx-pal t-set" draggable="true" data-add="set" title="Set variabel"><span class="fx-pal-ico"><svg><use href="#i-var"/></svg></span><span>Set variabel</span></button>
+                <button type="button" class="fx-pal t-code" draggable="true" data-add="code" title="Code (JavaScript)"><span class="fx-pal-ico"><svg><use href="#i-code"/></svg></span><span>Code</span></button>
+                <span class="fx-pal-group">Alur</span>
+                <button type="button" class="fx-pal t-if" draggable="true" data-add="if" title="Kondisi IF"><span class="fx-pal-ico"><svg><use href="#i-split"/></svg></span><span>Kondisi IF</span></button>
+                <button type="button" class="fx-pal t-respond" draggable="true" data-add="respond" title="Respon webhook"><span class="fx-pal-ico"><svg><use href="#i-reply"/></svg></span><span>Respon webhook</span></button>
+                <button type="button" class="fx-pal t-stop" draggable="true" data-add="stop" title="Berhenti"><span class="fx-pal-ico"><svg><use href="#i-stop"/></svg></span><span>Berhenti</span></button>
               </div>
             </div>
 
@@ -426,27 +455,27 @@
               <button type="button" data-zoom="out" aria-label="Perkecil">−</button>
               <span id="ccZoomLabel">100%</span>
               <button type="button" data-zoom="in" aria-label="Perbesar">+</button>
-              <button type="button" data-zoom="fit" title="Tampilkan semua node" aria-label="Tampilkan semua node">⛶</button>
+              <button type="button" data-zoom="fit" title="Tampilkan semua node" aria-label="Tampilkan semua node"><svg><use href="#i-fit"/></svg></button>
             </div>
-            <p class="fx-help hide-sm">Klik <b>+</b> di ujung node untuk lanjut · seret titik ● untuk menyambung · Delete hapus · Ctrl+S simpan</p>
+            <p class="fx-help muted hide-sm">Klik <kbd>+</kbd> untuk lanjut, seret titik untuk menyambung <kbd>Del</kbd> hapus <kbd>Ctrl S</kbd> simpan <kbd>Ctrl Enter</kbd> tes</p>
 
             <div class="fx-pop fx-picker" id="ccPicker" hidden></div>
 
             <aside class="fx-drawer" id="ccDrawer" hidden>
               <div class="fx-drawer-head">
                 <h2 id="ccDrawerTitle"></h2>
-                <button type="button" class="icon-btn" id="ccNodeWide" title="Perlebar panel" aria-label="Perlebar panel" hidden>⤢</button>
+                <button type="button" class="icon-btn" id="ccNodeWide" title="Perlebar panel" aria-label="Perlebar panel" hidden><svg><use href="#i-expand"/></svg></button>
                 <button type="button" class="icon-btn danger" id="ccNodeDel" title="Hapus node" aria-label="Hapus node"><svg><use href="#i-trash"/></svg></button>
-                <button type="button" class="icon-btn" id="ccDrawerClose" title="Tutup (Esc)" aria-label="Tutup">✕</button>
+                <button type="button" class="icon-btn" id="ccDrawerClose" title="Tutup (Esc)" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
               </div>
               <div class="fx-drawer-body">
                 <div class="stack" id="ccTrigPanel">
                   <div class="field"><span>Jalan saat</span>
                     <div class="segmented fx-kind" id="ccKind">
-                      <button type="button" data-kind="chat">💬 Pesan WA</button>
-                      <button type="button" data-kind="webhook">🪝 Webhook</button>
-                      <button type="button" data-kind="schedule">⏰ Jadwal</button>
-                      <button type="button" data-kind="group">👥 Pesan grup</button>
+                      <button type="button" data-kind="chat"><svg><use href="#i-chat"/></svg>Pesan WA</button>
+                      <button type="button" data-kind="webhook"><svg><use href="#i-link"/></svg>Webhook</button>
+                      <button type="button" data-kind="schedule"><svg><use href="#i-clock"/></svg>Jadwal</button>
+                      <button type="button" data-kind="group"><svg><use href="#i-users"/></svg>Pesan grup</button>
                     </div>
                   </div>
                   <div class="stack fx-hook" id="ccHookBox" hidden>
@@ -457,12 +486,12 @@
                     <label class="field"><span>Secret <small class="muted">(opsional, wajib dikirim di header <code>x-webhook-secret</code>)</small></span>
                       <input id="ccHookSecret" class="mono" autocomplete="off" placeholder="kosong = tanpa secret" /></label>
                     <div class="fx-hook-actions">
-                      <button type="button" class="btn btn-ghost" id="ccListen">🎧 Tunggu request tes</button>
-                      <button type="button" class="btn btn-ghost" id="ccRegen" title="URL lama langsung tidak berlaku">🔄 Ganti URL</button>
+                      <button type="button" class="btn btn-ghost" id="ccListen">Tunggu request tes</button>
+                      <button type="button" class="btn btn-ghost" id="ccRegen" title="URL lama langsung tidak berlaku">Ganti URL</button>
                     </div>
                     <p class="muted cc-hint" id="ccListenInfo"></p>
                     <details class="help"><summary>Contoh pemanggilan (cURL)</summary><pre class="test-out mono" id="ccHookCurl"></pre></details>
-                    <p class="muted cc-hint">Tanpa node <b>↩️ Respon webhook</b>, URL langsung membalas <code>202 {"ok":true}</code> dan flow jalan di belakang. Data request: <code>{{body.x}}</code> <code>{{query.x}}</code> <code>{{headers.x}}</code>.</p>
+                    <p class="muted cc-hint">Tanpa node <b>Respon webhook</b>, URL langsung membalas <code>202 {"ok":true}</code> dan flow jalan di belakang. Data request: <code>{{body.x}}</code> <code>{{query.x}}</code> <code>{{headers.x}}</code>.</p>
                   </div>
                   <div class="stack fx-hook" id="ccSchedBox" hidden>
                     <label class="field"><span>Ulangi</span>
@@ -500,14 +529,14 @@
 
             <div class="fx-test" id="ccTest" hidden>
               <div class="fx-drawer-head">
-                <h2>▶ Tes command</h2>
+                <h2>Tes command</h2>
                 <span class="muted cc-hint hide-sm">API &amp; database sungguhan akan dipakai</span>
-                <button type="button" class="icon-btn" id="ccTestClose" title="Tutup" aria-label="Tutup">✕</button>
+                <button type="button" class="icon-btn" id="ccTestClose" title="Tutup" aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
               </div>
               <div class="chat" id="ccChat"></div>
               <div class="fx-hook-test" id="ccHookTest" hidden>
                 <textarea id="ccTestBody" class="mono" rows="3" spellcheck="false" placeholder='Body JSON contoh, mis. {"phone": "08123456789", "amount": 15000}'></textarea>
-                <button type="button" class="btn btn-primary" id="ccHookRun">▶ Jalankan</button>
+                <button type="button" class="btn btn-primary" id="ccHookRun">Jalankan</button>
               </div>
               <div class="chat-input" id="ccChatInput">
                 <span class="mono muted" id="ccTestPrefix">!…</span>
@@ -702,6 +731,64 @@
     </form>
   </dialog>
 
+  <dialog id="importModal" class="modal">
+    <form method="dialog" id="importForm" class="modal-card">
+      <div class="modal-head">
+        <h2>Impor command</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="stack">
+        <p class="muted cc-hint">Mau dibuatkan AI? Salin panduan ini ke ChatGPT, Claude, atau Gemini, tulis permintaanmu di bawahnya, lalu tempel jawabannya di sini.</p>
+        <div><button type="button" class="btn btn-ghost btn-sm" id="ccGuide"><svg><use href="#i-copy"/></svg>Salin panduan AI</button>
+          <a class="link-btn" href="workflow-ai.md" download>Unduh .md</a></div>
+        <label class="field"><span>Tempel JSON</span><textarea id="ccJson" class="mono" rows="8" spellcheck="false" placeholder='{"version": 1, "commands": [ … ]}'></textarea></label>
+        <label class="field"><span>Atau pilih file</span><input type="file" id="ccFile" accept=".json,application/json" /></label>
+        <p class="cc-hint" id="ccImportInfo" role="status"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" data-close>Tutup</button>
+        <button type="submit" class="btn btn-primary" id="ccImportOk">Impor</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="bulkModal" class="modal modal-lg">
+    <form method="dialog" id="bulkForm" class="modal-card">
+      <div class="modal-head">
+        <h2>Ubah tabel massal</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="stack">
+        <p class="muted cc-hint">Tambah, ubah, atau hapus banyak baris sekaligus. Salin panduan ke AI, tulis permintaanmu di bawahnya, lalu tempel jawabannya di sini. Yang ikut disalin hanya nama tabel dan kolom, bukan isinya.</p>
+        <div><button type="button" class="btn btn-ghost btn-sm" id="bulkGuide"><svg><use href="#i-copy"/></svg>Salin panduan AI</button>
+          <a class="link-btn" href="tabel-ai.md" download>Unduh .md</a></div>
+        <div class="code-box"><textarea id="bulkJson" aria-label="JSON operasi"></textarea></div>
+        <div class="cc-hint" id="bulkInfo" role="status"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="submit" class="btn btn-ghost" id="bulkCheck">Periksa</button>
+        <button type="button" class="btn btn-primary" id="bulkApply" disabled>Terapkan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="jsonModal" class="modal modal-lg">
+    <form method="dialog" id="jsonForm" class="modal-card">
+      <div class="modal-head">
+        <h2>Edit sebagai JSON</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="stack">
+        <div class="code-box"><textarea id="ccEditJson" aria-label="JSON command ini"></textarea></div>
+        <p class="cc-hint" id="ccEditInfo" role="status"></p>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost" id="ccEditCopy"><svg><use href="#i-copy"/></svg>Salin</button>
+        <button type="submit" class="btn btn-primary">Terapkan ke editor</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="confirmModal" class="modal modal-sm">
     <form method="dialog" class="modal-card">
       <div class="confirm-icon"><svg><use href="#i-trash"/></svg></div>
@@ -717,6 +804,7 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <script src="vendor/drawflow.min.js"></script>
+  <script src="vendor/codemirror.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

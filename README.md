@@ -83,6 +83,8 @@ Admin membuat akun di dashboard → **User Panel**. User login di `/admin` denga
 
 - Kirim pesan dari aplikasi lain: menu **Docs API** → buat API key, lalu `POST /api/v1/messages`.
 - Bot milik user hanya menjalankan workflow buatannya dan `!grub`; command bawaan (`.tiktok`, confess, pembayaran, verifikasi) hanya di bot utama.
+- Command bisa diekspor/impor sebagai JSON (menu **Command**, atau menu ⋯ di editor untuk satu command; di sana juga ada **Edit sebagai JSON**). Untuk dibuatkan AI: **Impor / buat pakai AI** → **Salin panduan AI** (`src/web/admin/workflow-ai.md`, perbarui kalau node berubah). Hasil impor nonaktif dulu; trigger yang sudah ada dilewati. Token & secret webhook serta isi tabel tidak ikut diekspor.
+- Isi tabel bisa diubah massal lewat JSON (menu **Tabel** → **Ubah massal**, insert/update/delete dalam satu transaksi). Panduan untuk AI: `src/web/admin/tabel-ai.md`.
 - Node **Hit API** dan gambar milik user tidak bisa mengakses alamat internal server.
 - Kredensial WhatsApp tersimpan di `auth-users/<id akun>` dan tersambung lagi otomatis saat server restart.
 - Mengganti `API_KEY` atau password akun membuat user harus login ulang.

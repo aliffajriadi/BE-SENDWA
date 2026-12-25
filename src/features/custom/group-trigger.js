@@ -1,7 +1,7 @@
 import prisma from "../../config/db.js";
 import { resolveSender } from "../../bot/context.js";
 import { extractText } from "../../utils/whatsapp.js";
-import { runFlow, toGraph, toJid } from "./custom-command.js";
+import { runFlow, textContent, toGraph, toJid } from "./custom-command.js";
 import { imageSource } from "./safe-fetch.js";
 import { nowVars } from "./cron.js";
 
@@ -19,7 +19,7 @@ export const runGroupTriggers = async (sock, msg, account_id = "") => {
   const grup = msg.key.remoteJid;
   const io = {
     account: account_id,
-    reply: (text, to) => text && sock.sendMessage(to ? toJid(to) : grup, { text }),
+    reply: (text, to) => text && sock.sendMessage(to ? toJid(to) : grup, textContent(text)),
     image: async (url, caption, to) => sock.sendMessage(to ? toJid(to) : grup, { image: await imageSource(url, account_id), caption }),
     react: (emoji) => sock.sendMessage(grup, { react: { text: emoji, key: msg.key } }),
   };

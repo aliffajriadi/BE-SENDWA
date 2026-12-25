@@ -19,6 +19,7 @@ const VERIFY_PAGE = path.join(import.meta.dirname, "..", "web", "verify", "index
 export const createApp = (deps) => {
   const app = express();
   app.use(cors());
+  app.use("/api/admin/custom-db", express.json({ limit: "2mb" })); // ubah massal tabel
   app.use(express.json());
 
   // Dashboard admin (file statis)

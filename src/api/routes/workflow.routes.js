@@ -12,7 +12,7 @@ import {
   toJid,
 } from "../../features/custom/custom-command.js";
 import { waitForHook, cancelWait } from "../../features/custom/webhook.js";
-import { MAX_ROWS, TABLE_RE, listTables, rowError, runDb } from "../../features/custom/mini-db.js";
+import { MAX_ROWS, TABLE_RE, listTables, rowError, runBulk, runDb } from "../../features/custom/mini-db.js";
 import { nextRuns, nowVars } from "../../features/custom/cron.js";
 
 /**
@@ -133,6 +133,16 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
 
   router.get("/custom-db", async (req, res) => {
     res.json(await listTables(req.account));
+  });
+
+  // Banyak insert/update/delete sekaligus. Body: { operations, dry }, dry = hitung saja tanpa menyimpan
+  router.post("/custom-db", async (req, res) => {
+    try {
+      res.json({ results: await runBulk(req.account, req.body?.operations, req.body?.dry === true) });
+    } catch (e) {
+      if (e.code) throw e; // error Prisma: biar ditangani error handler
+      res.status(400).json({ message: e.message });
+    }
   });
 
   // Baris terbaru dulu; ?limit= (default 100)

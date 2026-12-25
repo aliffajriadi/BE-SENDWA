@@ -77,6 +77,89 @@ export const runDb = (q) => {
   return result;
 };
 
+const isObject = (v) => v && typeof v === "object" && !Array.isArray(v);
+const texts = (o) => (isObject(o) ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, ["number", "boolean"].includes(typeof v) ? String(v) : v])) : o);
+
+/** Rapikan & validasi operasi massal. Throw dengan pesan untuk user kalau ada yang salah. */
+const cleanBulk = (operations) => {
+  if (!Array.isArray(operations) || !operations.length) throw new Error('"operations" harus berisi minimal 1 operasi');
+  return operations.map((o, i) => {
+    const bad = (msg) => {
+      throw new Error(`Operasi ${i + 1}: ${msg}`);
+    };
+    if (!["insert", "update", "delete"].includes(o?.op)) bad('"op" harus insert, update, atau delete');
+    if (typeof o.table !== "string" || !TABLE_RE.test(o.table)) bad("nama tabel hanya huruf/angka/_ (maks 32)");
+    const check = (name, data) => {
+      const error = rowError(data);
+      if (error) bad(`${name}: ${error}`);
+      return data;
+    };
+    if (o.op === "insert") {
+      if (!Array.isArray(o.rows) || !o.rows.length) bad('"rows" harus berisi minimal 1 baris');
+      return { op: o.op, table: o.table, rows: o.rows.map((r, n) => check(`baris ${n + 1}`, texts(r))) };
+    }
+    const where = texts(o.where);
+    if (!isObject(where) || !Object.keys(where).length) bad('"where" wajib diisi'); // tanpa ini semua baris kena
+    const { id, ...cols } = where;
+    if (id !== undefined && !/^\d+$/.test(id)) bad("where: id harus angka");
+    if (Object.keys(cols).length) check("where", cols);
+    return { op: o.op, table: o.table, where, ...(o.op === "update" && { set: check("set", texts(o.set)) }) };
+  });
+};
+
+const DRY = Symbol("dry");
+
+/**
+ * Banyak insert/update/delete sekaligus: semua berhasil atau tidak sama sekali.
+ * dry = hitung baris yang kena tanpa menyimpan.
+ * @returns {Promise<{ op: string, table: string, count: number }[]>}
+ */
+export const runBulk = (account_id, operations, dry = false) => {
+  const ops = cleanBulk(operations);
+  const result = queue.then(async () => {
+    const done = [];
+    const run = async (tx) => {
+      const loaded = new Map(); // isi tabel dibaca sekali, lalu ikut diubah tiap operasi
+      const load = async (table) => {
+        if (!loaded.has(table)) {
+          const rows = await tx.customRow.findMany({ where: { account_id, table } });
+          loaded.set(table, rows.map((r) => ({ id: r.id, data: JSON.parse(r.data) })));
+        }
+        return loaded.get(table);
+      };
+      for (const { op, table, rows, where, set } of ops) {
+        const all = await load(table);
+        if (op === "insert") {
+          if (all.length + rows.length > MAX_ROWS) throw new Error(`Tabel "${table}" akan melebihi batas ${MAX_ROWS} baris`);
+          const made = await tx.customRow.createManyAndReturn({ data: rows.map((r) => ({ account_id, table, data: toData(r) })) });
+          for (const r of made) all.push({ id: r.id, data: JSON.parse(r.data) });
+          done.push({ op, table, count: made.length });
+          continue;
+        }
+        const hit = all.filter((r) => Object.entries(where).every(([c, v]) => (c === "id" ? String(r.id) === v : r.data[c] === v)));
+        if (op === "update") {
+          for (const r of hit) {
+            r.data = { ...r.data, ...set };
+            await tx.customRow.update({ where: { id: r.id }, data: { data: toData(r.data) } });
+          }
+        } else {
+          const ids = new Set(hit.map((r) => r.id));
+          for (const id of ids) await tx.customRow.delete({ where: { id } });
+          loaded.set(table, all.filter((r) => !ids.has(r.id)));
+        }
+        done.push({ op, table, count: hit.length });
+      }
+      if (dry) throw DRY; // batalkan transaksi, hitungannya tetap dipakai
+    };
+    await prisma.$transaction(run, { timeout: 30000 }).catch((e) => {
+      if (e !== DRY) throw e;
+    });
+    return done;
+  });
+  queue = result.catch(() => {});
+  return result;
+};
+
 const exec = async ({ account: account_id = "", op, table, limit = 50, match = () => true, set, groupBy }) => {
   if (op === "insert") {
     if ((await prisma.customRow.count({ where: { account_id, table } })) >= MAX_ROWS) throw new Error(`Database: tabel "${table}" penuh (maks ${MAX_ROWS} baris)`);

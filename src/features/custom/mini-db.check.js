@@ -107,6 +107,27 @@ try {
   assert.match((await chat("6295@s.whatsapp.net", "!custom nope"))[0], /tidak ditemukan/);
   assert.match((await chat("8@g.us", "!grub")).join(), /info grup/); // command bawaan menang (sock tiruan tanpa groupMetadata → pesan gagal)
   assert.match(customCommandFields({ trigger: "grub", steps: halo.data.steps && JSON.parse(halo.data.steps) }).error, /bawaan/);
+  // Ubah massal: contoh di panduan AI jalan, dry & gagal tidak menyimpan, akun lain tidak tersentuh
+  const { runBulk, runDb } = await import("./mini-db.js");
+  const guide = fs.readFileSync(new URL("../../web/admin/tabel-ai.md", import.meta.url), "utf8");
+  const { operations } = JSON.parse(guide.match(/```json\n([\s\S]*?)```/)[1]);
+  const all = async (account, table) => (await runDb({ account, op: "select", table })).rows;
+  assert.deepEqual((await runBulk("u1", operations, true)).map((r) => r.count), [2, 1, 1]);
+  assert.equal((await all("u1", "produk")).length, 0);
+  await runBulk("u1", operations);
+  await runBulk("u2", [operations[0]]);
+  const [kopi] = await all("u1", "produk");
+  assert.deepEqual([kopi.nama, kopi.harga, kopi.stok], ["Kopi Susu", "17000", "20"]);
+  assert.equal((await runBulk("u2", [{ op: "delete", table: "produk", where: { id: kopi.id } }]))[0].count, 0);
+  await assert.rejects(runBulk("u1", [{ op: "delete", table: "produk", where: { id: kopi.id } }, { op: "insert", table: "produk", rows: Array(5001).fill({ a: "1" }) }]), /batas/);
+  assert.equal((await all("u1", "produk")).length, 1);
+  for (const [op, re] of [
+    [{ op: "delete", table: "produk" }, /where/], [{ op: "delete", table: "produk", where: {} }, /where/], [{ op: "drop", table: "produk" }, /op/],
+    [{ op: "update", table: "produk", where: { nama: "x" } }, /set/], [{ op: "insert", table: "a b", rows: [{ a: "1" }] }, /tabel/],
+    [{ op: "insert", table: "p", rows: [{ id: "1" }] }, /id/], [{ op: "insert", table: "p", rows: [{ a: null }] }, /teks/], [null, /op/],
+  ]) assert.throws(() => runBulk("u1", [op]), re);
+  assert.equal((await runBulk("u1", [{ op: "update", table: "produk", where: { id: kopi.id, nama: "Kopi Susu" }, set: { stok: 5 } }]))[0].count, 1);
+  assert.equal((await all("u1", "produk"))[0].stok, "5");
   console.log("ok (database)");
 } finally {
   await prisma.$disconnect();

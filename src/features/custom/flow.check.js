@@ -70,3 +70,18 @@ const sched = { kind: "schedule", trigger: "pagi", schedule: "0 7 * * *", steps:
 assert.equal(customCommandFields(sched).data.schedule, "0 7 * * *");
 assert.match(customCommandFields({ ...sched, schedule: "tiap pagi" }).error, /5 kolom/);
 console.log("ok (jadwal)");
+
+// ── Panduan AI: semua contoh harus lolos impor, semua jenis node & trigger tertulis ──
+import fs from "node:fs";
+import { STEP_TYPES, KINDS } from "./custom-command.js";
+const guide = fs.readFileSync(new URL("../../web/admin/workflow-ai.md", import.meta.url), "utf8");
+const examples = [...guide.matchAll(/```json\n([\s\S]*?)```/g)].flatMap((m) => JSON.parse(m[1]).commands);
+assert.ok(examples.length);
+for (const c of examples) assert.equal(customCommandFields(c).error, undefined, c.trigger);
+for (const name of [...STEP_TYPES, ...KINDS]) assert.ok(guide.includes(`| \`${name}\` |`), name);
+console.log("ok (panduan AI)");
+
+// ── Tag orang ──
+import { textContent } from "./custom-command.js";
+assert.deepEqual(textContent("PIC: @6281234567890 & @6289876543210, a@6281234567890 @Poppy @123").mentions, ["6281234567890@s.whatsapp.net", "6289876543210@s.whatsapp.net"]);
+console.log("ok (tag)");

@@ -20,7 +20,7 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  * Flow = graph { nodes, edges } dari editor drag & drop. Jalan mulai dari node "trigger"
  * mengikuti garis. Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
  *
- *   reply    { text, to? }                           kirim teks (to kosong = balas pengirim)
+ *   reply    { text, to? }                           kirim teks (to kosong = balas pengirim), "@628xxx" = tag
  *   image    { url, caption, to? }                   kirim gambar dari URL
  *   react    { emoji }                               reaksi emoji (chat & grup)
  *   http     { method, url, headers, body, save_as } hit API → {{res.status}}, {{res.data.x}}
@@ -264,6 +264,9 @@ export const toJid = (raw) => {
   return `${d}@s.whatsapp.net`;
 };
 
+/** Isi pesan teks flow: "@628xxx" di dalam teks jadi tag sungguhan. */
+export const textContent = (text) => ({ text, mentions: [...text.matchAll(/(?<![\w.])@(\d{10,15})\b/g)].map((m) => `${m[1]}@s.whatsapp.net`) });
+
 /* ── Eksekusi ───────────────────────────────────────────────────── */
 const httpStep = async (step, vars, account) => {
   const headers = step.headers?.trim() ? JSON.parse(render(step.headers, vars)) : {};
@@ -419,7 +422,7 @@ export const runCustomCommand = async (ctx, cmd, user) => {
   if (usage) return ctx.reply(usage);
   await runFlow(cmd.steps, vars, {
     account: ctx.account,
-    reply: (text, to) => text && (to ? ctx.sock.sendMessage(toJid(to), { text }) : ctx.reply(text)),
+    reply: (text, to) => text && (to ? ctx.sock.sendMessage(toJid(to), textContent(text)) : ctx.sock.sendMessage(ctx.jid, textContent(text), { quoted: ctx.msg })),
     image: async (url, caption, to) => {
       const content = { image: await imageSource(url, ctx.account), caption };
       return to ? ctx.sock.sendMessage(toJid(to), content) : ctx.send(content);
