@@ -64,6 +64,7 @@
     <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Zm-3-10 2 2 4-4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
     <symbol id="i-box" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
@@ -337,9 +338,10 @@
       <!-- Custom command: daftar -->
       <section class="view" data-view="custom" hidden>
         <div class="toolbar">
-          <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="ccSearch" placeholder="Cari command atau deskripsi…" /></label>
+          <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="ccSearch" placeholder="Cari command, deskripsi, atau folder…" /></label>
           <button class="btn btn-ghost" id="ccImport">Impor / buat pakai AI</button>
           <button class="btn btn-ghost" id="ccExport">Ekspor semua</button>
+          <button class="btn btn-ghost" id="ccFolderNew"><svg><use href="#i-folder"/></svg>Buat folder</button>
           <button class="btn btn-primary" id="addCcBtn"><svg><use href="#i-plus"/></svg>Buat Command</button>
         </div>
         <details class="panel help cc-about" id="ccAbout">
@@ -356,7 +358,7 @@
           <p><b>Langkah yang bisa dipakai:</b> balas teks, kirim gambar, reaksi emoji, simpan atau baca tabel, ambil data dari API, kondisi ya/tidak, dan kode JavaScript. Tombol <b>▶ Tes</b> di editor mencobanya tanpa mengirim pesan WhatsApp, tapi tabel dan API sungguhan tetap dipakai.</p>
           <p>Cuma mau kirim pesan dari website? Tidak perlu command, pakai menu <b>Docs API</b>.</p>
         </details>
-        <div class="cc-grid" id="ccGrid"></div>
+        <div id="ccGrid"></div>
         <div class="panel cc-empty" id="ccEmpty" hidden>
           <div class="cc-empty-icon"><svg><use href="#i-bolt"/></svg></div>
           <h3>Belum ada custom command</h3>
@@ -438,7 +440,9 @@
                 <span class="fx-pal-group">Pesan</span>
                 <button type="button" class="fx-pal t-reply" draggable="true" data-add="reply" title="Balas teks"><span class="fx-pal-ico"><svg><use href="#i-chat"/></svg></span><span>Balas teks</span></button>
                 <button type="button" class="fx-pal t-image" draggable="true" data-add="image" title="Gambar"><span class="fx-pal-ico"><svg><use href="#i-image"/></svg></span><span>Gambar</span></button>
+                <button type="button" class="fx-pal t-file" draggable="true" data-add="file" title="Kirim file"><span class="fx-pal-ico"><svg><use href="#i-box"/></svg></span><span>Kirim file</span></button>
                 <button type="button" class="fx-pal t-react" draggable="true" data-add="react" title="Reaksi"><span class="fx-pal-ico"><svg><use href="#i-smile"/></svg></span><span>Reaksi</span></button>
+                <button type="button" class="fx-pal t-ask" draggable="true" data-add="ask" title="Tunggu balasan"><span class="fx-pal-ico"><svg><use href="#i-users"/></svg></span><span>Tunggu balasan</span></button>
                 <span class="fx-pal-group">Data</span>
                 <button type="button" class="fx-pal t-http" draggable="true" data-add="http" title="Hit API"><span class="fx-pal-ico"><svg><use href="#i-globe"/></svg></span><span>Hit API</span></button>
                 <button type="button" class="fx-pal t-db" draggable="true" data-add="db" title="Database"><span class="fx-pal-ico"><svg><use href="#i-db"/></svg></span><span>Database</span></button>
@@ -446,6 +450,9 @@
                 <button type="button" class="fx-pal t-code" draggable="true" data-add="code" title="Code (JavaScript)"><span class="fx-pal-ico"><svg><use href="#i-code"/></svg></span><span>Code</span></button>
                 <span class="fx-pal-group">Alur</span>
                 <button type="button" class="fx-pal t-if" draggable="true" data-add="if" title="Kondisi IF"><span class="fx-pal-ico"><svg><use href="#i-split"/></svg></span><span>Kondisi IF</span></button>
+                <button type="button" class="fx-pal t-each" draggable="true" data-add="each" title="Ulangi per item"><span class="fx-pal-ico"><svg><use href="#i-refresh"/></svg></span><span>Ulangi per item</span></button>
+                <button type="button" class="fx-pal t-delay" draggable="true" data-add="delay" title="Jeda"><span class="fx-pal-ico"><svg><use href="#i-clock"/></svg></span><span>Jeda</span></button>
+                <button type="button" class="fx-pal t-run" draggable="true" data-add="run" title="Jalankan command"><span class="fx-pal-ico"><svg><use href="#i-link"/></svg></span><span>Jalankan command</span></button>
                 <button type="button" class="fx-pal t-respond" draggable="true" data-add="respond" title="Respon webhook"><span class="fx-pal-ico"><svg><use href="#i-reply"/></svg></span><span>Respon webhook</span></button>
                 <button type="button" class="fx-pal t-stop" draggable="true" data-add="stop" title="Berhenti"><span class="fx-pal-ico"><svg><use href="#i-stop"/></svg></span><span>Berhenti</span></button>
               </div>
@@ -511,6 +518,8 @@
                   </div>
                   <p class="muted cc-hint fx-hook" id="ccGroupBox" hidden>Jalan untuk <b>setiap pesan</b> di semua grup yang ada bot-nya, termasuk pesan biasa. Khusus satu grup: tambahkan node IF <code>{{grup}} == 1203…@g.us</code> (ID grup dari <code>!grub</code>). Balasan tanpa "Kirim ke" masuk ke grup itu. Untuk rekap, simpan pesan dengan node Database lalu baca dari command Jadwal.</p>
                   <div class="cc-params" id="ccParams"></div>
+                  <label class="field"><span>Folder <small class="muted">(pilih yang ada atau tulis nama baru)</small></span><input id="ccFolder" list="ccFolders" maxlength="64" placeholder="kosong = tanpa folder" autocomplete="off" /></label>
+                  <datalist id="ccFolders"></datalist>
                   <label class="field"><span>Deskripsi <small class="muted">(tampil di daftar <code>!custom</code>)</small></span><input id="ccDesc" maxlength="191" placeholder="Hapus task berdasarkan ID" /></label>
                   <label class="field fx-chat-only"><span>Pesan cara pakai <small class="muted">(opsional)</small></span>
                     <textarea id="ccUsage" rows="2" placeholder="Otomatis: Cara pakai: !deletetask <id> <alasan>"></textarea></label>
@@ -726,6 +735,23 @@
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-ghost" data-close>Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="folderModal" class="modal">
+    <form method="dialog" id="folderForm" class="modal-card">
+      <div class="modal-head">
+        <h2 id="folderTitle"></h2>
+        <button type="button" class="icon-btn" data-close aria-label="Tutup"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div class="stack">
+        <label class="field"><span>Nama folder</span><input id="folderName" maxlength="64" required placeholder="mis. Toko" autocomplete="off" /></label>
+        <fieldset class="cc-pick"><legend>Command di folder ini</legend><div id="folderItems"></div></fieldset>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-ghost danger-text" id="folderDel" title="Command di dalamnya tidak ikut terhapus">Hapus folder</button>
         <button type="submit" class="btn btn-primary">Simpan</button>
       </div>
     </form>

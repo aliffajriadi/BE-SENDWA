@@ -439,9 +439,24 @@ a.btn { text-decoration: none; }
 .t-react { --c: var(--c-react); } .t-stop { --c: var(--c-stop); } .t-trigger { --c: var(--c-trigger); }
 .t-if { --c: var(--c-if); } .t-set { --c: var(--c-set); }
 .t-code { --c: #db2777; } .t-respond { --c: #65a30d; } .t-db { --c: #0d9488; }
+.t-file { --c: #7c3aed; } .t-ask { --c: #0284c7; } .t-each { --c: #d97706; } .t-delay { --c: #64748b; } .t-run { --c: #4f46e5; }
 
 /* Daftar */
 .cc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.cc-folder { margin-bottom: 16px; }
+.cc-folder > summary { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.cc-folder > summary:hover { border-color: var(--primary); }
+.cc-folder > summary svg { width: 18px; height: 18px; flex: none; color: var(--primary); }
+.cc-folder > summary small { margin-left: auto; flex: none; font-weight: 400; }
+.cc-folder > summary .icon-btn { border: 0; width: 32px; height: 32px; margin: -6px 0; }
+.cc-pick { border: 0; padding: 0; margin: 0; min-width: 0; }
+.cc-pick legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.cc-pick > div { max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.cc-pick label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.cc-pick label:hover { background: var(--surface-2); }
+.cc-pick span { overflow-wrap: anywhere; }
+.cc-pick small { margin-left: auto; }
+.cc-folder > .cc-grid { padding: 14px 0 0 14px; }
 .cc-card {
   display: flex; flex-direction: column; gap: 12px; text-align: left; font: inherit; color: inherit;
   cursor: pointer; transition: border-color .15s, transform .15s, box-shadow .15s;
@@ -703,11 +718,15 @@ li.CodeMirror-hint-active { background: var(--primary-soft); color: var(--primar
 #ccCanvas .drawflow-node .input { left: -20px; top: 0; }
 #ccCanvas .drawflow-node .output { right: -7px; top: 0; }
 #ccCanvas .drawflow-node .output:hover, #ccCanvas .drawflow-node .input:hover { background: var(--c); }
-#ccCanvas .t-if .output { margin: 7px 0; }
-#ccCanvas .t-if .fx-txt { padding-right: 34px; }
-#ccCanvas .t-if .output_1::after, #ccCanvas .t-if .output_2::after { position: absolute; right: 16px; top: -3px; font-size: 11px; line-height: 16px; font-weight: 700; pointer-events: none; }
+#ccCanvas :is(.t-if, .t-each) .output { margin: 7px 0; }
+#ccCanvas :is(.t-if, .t-each) .fx-txt { padding-right: 34px; }
+#ccCanvas :is(.t-if, .t-each) .output_1::after, #ccCanvas :is(.t-if, .t-each) .output_2::after { position: absolute; right: 16px; top: -3px; font-size: 11px; line-height: 16px; font-weight: 700; pointer-events: none; }
 #ccCanvas .t-if .output_1::after { content: "ya"; color: var(--primary); }
 #ccCanvas .t-if .output_2::after { content: "tidak"; color: var(--danger); }
+#ccCanvas .t-each .output_1::after { content: "tiap item"; color: var(--primary); }
+#ccCanvas .t-each .output_2::after { content: "selesai"; color: var(--muted); }
+#ccCanvas .t-each .output::after { white-space: nowrap; }
+#ccCanvas .t-each .fx-txt { padding-right: 56px; }
 .fx-plus {
   position: absolute; left: 18px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; padding: 0;
   display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--border); background: var(--surface);
@@ -747,6 +766,7 @@ li.CodeMirror-hint-active { background: var(--primary-soft); color: var(--primar
 .bubble.user { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; font-family: var(--mono); font-size: 12.5px; }
 .bubble.bot { align-self: flex-start; background: var(--surface); border-bottom-left-radius: 4px; }
 .bubble.bot img { display: block; max-width: 100%; border-radius: 8px; margin-bottom: 4px; }
+.bubble.bot img.sticker { width: 128px; height: 128px; object-fit: contain; }
 .bubble.react { align-self: flex-end; background: none; box-shadow: none; font-size: 20px; padding: 0 4px; }
 .bubble.error { align-self: stretch; max-width: none; background: var(--danger-soft); color: var(--danger); box-shadow: none; }
 .bubble.typing { color: var(--muted); font-style: italic; }

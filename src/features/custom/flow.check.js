@@ -81,6 +81,23 @@ for (const c of examples) assert.equal(customCommandFields(c).error, undefined, 
 for (const name of [...STEP_TYPES, ...KINDS]) assert.ok(guide.includes(`| \`${name}\` |`), name);
 console.log("ok (panduan AI)");
 
+// ── Node gambar: gambar (default) atau stiker ──
+import sharp from "sharp";
+import { imageContent } from "./safe-fetch.js";
+const imgFlow = (extra) => ({ trigger: "a", steps: { nodes: [{ id: "t", type: "trigger" }, { id: "i", type: "image", url: "https://x.id/a.png", caption: "hai", ...extra }], edges: [{ from: "t", to: "i" }] } });
+const imgs = [];
+for (const extra of [{}, { op: "gambar" }, { op: "stiker" }]) await runFlow(JSON.parse(customCommandFields(imgFlow(extra)).data.steps), {}, { ...io, image: (...a) => imgs.push(a) });
+assert.deepEqual(imgs, [["https://x.id/a.png", "hai", "", false], ["https://x.id/a.png", "hai", "", false], ["https://x.id/a.png", "", "", true]]);
+assert.match(customCommandFields(imgFlow({ op: "video" })).error, /stiker/);
+const png = "data:image/png;base64," + (await sharp({ create: { width: 40, height: 20, channels: 3, background: "red" } }).png().toBuffer()).toString("base64");
+assert.deepEqual(await imageContent(png, "hai", false, ""), { image: { url: png }, caption: "hai" });
+const meta = await sharp((await imageContent(png, "", true, "")).sticker).metadata();
+assert.deepEqual([meta.format, meta.width, meta.height, meta.hasAlpha], ["webp", 512, 512, true]);
+await assert.rejects(imageContent("data:video/mp4;base64,AAAAGGZ0eXBtcDQyAAAAAG1wNDJpc29t", "", true, ""));
+await assert.rejects(imageContent("http://127.0.0.1:1/", "", true, "budi"), /internal/);
+assert.deepEqual(await imageContent(Buffer.from("x"), "hai", false, "budi"), { image: Buffer.from("x"), caption: "hai" }); // foto chat
+console.log("ok (stiker)");
+
 // ── {{now}} ada di semua pemicu ──
 import { prepareVars, webhookVars } from "./custom-command.js";
 assert.ok(prepareVars({ trigger: "a", params: "" }, "", {}).vars.now.unix);

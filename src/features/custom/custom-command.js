@@ -3,7 +3,10 @@ import crypto from "node:crypto";
 import prisma from "../../config/db.js";
 import { runCode } from "./code-sandbox.js";
 import { nowVars, parseCron } from "./cron.js";
-import { SAFE_AXIOS, imageSource } from "./safe-fetch.js";
+import { FOTO, NO_FOTO, downloadPhoto, findPhoto } from "./chat-photo.js";
+import { cancelAnswer, waitAnswer } from "./ask.js";
+import { pause } from "./pause.js";
+import { SAFE_AXIOS, fileContent, imageContent } from "./safe-fetch.js";
 import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
 
 /**
@@ -17,13 +20,15 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  *   group    setiap pesan di grup mana pun yang ada bot-nya (lihat group-trigger.js)
  *            → {{grup}}, {{nomor}}, {{nama}}, {{pesan}}, {{tipe}}, {{now.unix}}. Balasan default ke grup itu.
  *
+ *   Trigger chat juga punya {{foto}}: foto yang di-reply / dikirim bersama command, untuk kolom url node image.
+ *
  * Semua jenis juga punya {{now.jam}}, {{now.tanggal}}, {{now.unix}}, dst. (WIB)
  *
  * Flow = graph { nodes, edges } dari editor drag & drop. Jalan mulai dari node "trigger"
  * mengikuti garis. Edge: { from, to, port } — port "out", atau "true"/"false" untuk node if.
  *
  *   reply    { text, to? }                           kirim teks (to kosong = balas pengirim), "@628xxx" = tag
- *   image    { url, caption, to? }                   kirim gambar dari URL
+ *   image    { op?, url, caption, to? }              kirim gambar dari URL; op "stiker" = sebagai stiker, tanpa caption
  *   react    { emoji }                               reaksi emoji (chat & grup)
  *   http     { method, url, headers, body, save_as } hit API → {{res.status}}, {{res.data.x}}
  *   code     { code, save_as }                       JavaScript (sandbox QuickJS) → {{out...}}
@@ -36,6 +41,11 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  *            Saat update, nilai lama ada di {{row.kolom}}.
  *   respond  { status, body }                        balasan HTTP ke pemanggil webhook
  *   stop                                             hentikan flow
+ *   ask      { text, menit, save_as }                tanya lalu tunggu balasan orang yang sama (hanya trigger chat) → {{jawaban}}
+ *   each     { list, save_as }                       ulangi cabang "true" untuk tiap item {{item}}, lalu lanjut ke cabang "false"
+ *   delay    { op, detik, to? }                      jeda; op "mengetik" (default) menampilkan "sedang mengetik…"
+ *   file     { op, url, name, caption, to? }         kirim dokumen / video / audio dari URL
+ *   run      { name }                                jalankan command lain milik akun yang sama, variabelnya dipakai bersama
  *
  * Template: {{path}}, filter {{x|url}} {{x|count}} {{x|join:, }} {{x|yesno:✅,⏳}} {{x|rupiah}},
  * hitungan {{harga * qty + 1000}} (+ - * x / % dan kurung; variabel kosong = 0),
@@ -43,11 +53,13 @@ import { AUTO_COLS, DB_OPS, TABLE_RE, runDb } from "./mini-db.js";
  * Flow lama (array langkah berurutan) otomatis diubah jadi graph lewat toGraph().
  */
 
-export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "code", "if", "set", "db", "respond", "stop"];
+export const STEP_TYPES = ["trigger", "reply", "image", "react", "http", "code", "if", "set", "db", "respond", "stop", "ask", "each", "delay", "file", "run"];
 export const KINDS = ["chat", "webhook", "schedule", "group"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const MAX_NODES = 50;
-const MAX_RUN = 100; // batas eksekusi node per pesan, supaya flow yang berputar tidak jalan terus
+const MAX_RUN = 100; // batas eksekusi node per pesan (dan per item node "each"), supaya flow yang berputar tidak jalan terus
+const MAX_TOTAL = 2000; // batas total termasuk semua item & command yang dipanggil node "run"
+const MAX_DEPTH = 5; // node "run" di dalam "run"
 const MAX_EACH = 100; // batas item per loop {{#each}}
 const MAX_TEXT = 4000; // pesan WA dipotong di sini
 const MAX_FIELD = 20000;
@@ -327,63 +339,112 @@ const dbStep = (n, vars, account) => {
   });
 };
 
+/** Dilempar kalau pertanyaan tidak dijawab: flow berhenti tanpa dianggap error. */
+class AskStopped extends Error {}
+
+const clamp = (text, fallback, max) => Math.min(Math.max(Number(text) || fallback, 1), max);
+const listPath = (s) => String(s ?? "").replace(/[{}\s]/g, ""); // "db.rows" atau "{{db.rows}}"
+const commandName = (s) => String(s ?? "").trim().replace(/^!/, "").toLowerCase();
+
 /**
  * Jalankan flow (graph). Cabang yang punya beberapa garis keluar dijalankan berurutan.
  * @param {{nodes: object[], edges: object[]}|object[]} graph
  * @param {object} vars  variabel awal (args, nomor, nama, body, ...)
- * @param {{ reply(text, to), image(url, caption, to), react(emoji), respond?(status, body), log?(lines), account?: string }} io
+ * @param {{ reply(text, to), image(url, caption, to, sticker), file(file, to), delay(seconds, typing, to), react(emoji), ask?(text, minutes), respond?(status, body), log?(lines), account?: string }} io
  *        account = id akun pemilik flow ("" = admin): menentukan tabel yang dipakai & membatasi akses jaringan.
  *        cara mengirim output (bot WA, webhook, atau collector untuk test). `to` = tujuan hasil render ("" = pengirim)
  * @param {string[]} [trace]  diisi id node yang dijalankan (untuk highlight di editor)
  */
-export const runFlow = async (graph, vars, io, trace = []) => {
+export const runFlow = async (graph, vars, io, trace = [], state = { total: 0, depth: 0 }) => {
   const { nodes, edges } = toGraph(graph);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const next = (id, port) => edges.filter((e) => e.from === id && (e.port || "out") === port).map((e) => e.to);
   const start = nodes.find((n) => n.type === "trigger");
-  const stack = start ? next(start.id, "out").reverse() : [];
-  while (stack.length) {
-    if (trace.length >= MAX_RUN) throw new Error(`Flow berhenti: lebih dari ${MAX_RUN} node dijalankan (ada loop?)`);
-    const n = byId.get(stack.pop());
-    if (!n) continue;
-    trace.push(n.id);
-    let port = "out";
-    switch (n.type) {
-      case "reply":
-        await io.reply(cap(render(n.text, vars)), render(n.to, vars).trim());
-        break;
-      case "image":
-        await io.image(render(n.url, vars), cap(render(n.caption, vars)), render(n.to, vars).trim());
-        break;
-      case "react":
-        await io.react(render(n.emoji, vars));
-        break;
-      case "http":
-        vars[n.save_as || "res"] = await httpStep(n, vars, io.account);
-        break;
-      case "code": {
-        const { result, logs } = await runCode(n.code, vars);
-        if (logs.length) await io.log?.(logs);
-        vars[n.save_as || "out"] = result;
-        break;
+  // false = kena node "stop": seluruh flow selesai, termasuk perulangan
+  const run = async (ids) => {
+    const stack = ids.reverse();
+    let count = 0;
+    while (stack.length) {
+      if (++count > MAX_RUN) throw new Error(`Flow berhenti: lebih dari ${MAX_RUN} node dijalankan (ada loop?)`);
+      if (++state.total > MAX_TOTAL) throw new Error(`Flow berhenti: total lebih dari ${MAX_TOTAL} node dijalankan`);
+      const n = byId.get(stack.pop());
+      if (!n) continue;
+      trace.push(n.id);
+      let port = "out";
+      switch (n.type) {
+        case "reply":
+          await io.reply(cap(render(n.text, vars)), render(n.to, vars).trim());
+          break;
+        case "image": {
+          const sticker = n.op === "stiker";
+          const url = render(n.url, vars).trim();
+          if (!url && /\{\{\s*foto\s*\}\}/.test(n.url)) throw new Error(NO_FOTO);
+          await io.image(url, sticker ? "" : cap(render(n.caption, vars)), render(n.to, vars).trim(), sticker);
+          break;
+        }
+        case "react":
+          await io.react(render(n.emoji, vars));
+          break;
+        case "http":
+          vars[n.save_as || "res"] = await httpStep(n, vars, io.account);
+          break;
+        case "code": {
+          const { result, logs } = await runCode(n.code, vars);
+          if (logs.length) await io.log?.(logs);
+          vars[n.save_as || "out"] = result;
+          break;
+        }
+        case "set":
+          vars[n.name] = render(n.value, vars);
+          break;
+        case "db":
+          vars[n.save_as || "db"] = await dbStep(n, vars, io.account);
+          break;
+        case "if":
+          port = evalCond(n.cond, vars) ? "true" : "false";
+          break;
+        case "respond":
+          await io.respond?.(Number.parseInt(render(n.status, vars), 10) || 200, render(n.body, vars));
+          break;
+        case "ask": {
+          if (!io.ask) throw new Error("Tunggu balasan hanya untuk trigger Pesan WA");
+          vars[n.save_as || "jawaban"] = await io.ask(cap(render(n.text, vars)), clamp(render(n.menit, vars), 5, 60));
+          break;
+        }
+        case "each": {
+          const list = getPath(vars, listPath(n.list));
+          if (!Array.isArray(list)) throw new Error(`Ulangi: "${listPath(n.list)}" bukan daftar`);
+          if (list.length > MAX_EACH) throw new Error(`Ulangi: ${list.length} item, maksimal ${MAX_EACH}`);
+          for (const item of list) {
+            vars[n.save_as || "item"] = item;
+            if ((await run(next(n.id, "true"))) === false) return false;
+          }
+          port = "false";
+          break;
+        }
+        case "delay":
+          await io.delay(clamp(render(n.detik, vars), 3, 60), n.op !== "diam", render(n.to, vars).trim());
+          break;
+        case "file":
+          await io.file({ op: n.op || "dokumen", url: render(n.url, vars).trim(), name: render(n.name, vars).trim(), caption: cap(render(n.caption, vars)) }, render(n.to, vars).trim());
+          break;
+        case "run": {
+          if (state.depth >= MAX_DEPTH) throw new Error(`Command saling memanggil lebih dari ${MAX_DEPTH} tingkat`);
+          const trigger = commandName(n.name);
+          const cmd = await prisma.customCommand.findUnique({ where: { account_id_trigger: { account_id: io.account ?? "", trigger } } });
+          if (!cmd) throw new Error(`Command "${trigger}" tidak ditemukan`);
+          state.depth++;
+          await runFlow(toGraph(JSON.parse(cmd.steps)), vars, io, [], state);
+          state.depth--;
+          break;
+        }
+        case "stop":
+          return false;
       }
-      case "set":
-        vars[n.name] = render(n.value, vars);
-        break;
-      case "db":
-        vars[n.save_as || "db"] = await dbStep(n, vars, io.account);
-        break;
-      case "if":
-        port = evalCond(n.cond, vars) ? "true" : "false";
-        break;
-      case "respond":
-        await io.respond?.(Number.parseInt(render(n.status, vars), 10) || 200, render(n.body, vars));
-        break;
-      case "stop":
-        return vars;
+      stack.push(...next(n.id, port).reverse());
     }
-    stack.push(...next(n.id, port).reverse());
-  }
+  };
+  if (start) await run(next(start.id, "out"));
   return vars;
 };
 
@@ -396,13 +457,13 @@ export const usageText = (cmd) =>
  * Siapkan variabel awal dari argumen user.
  * Mengembalikan { usage } kalau argumen kurang, atau { vars }.
  */
-export const prepareVars = (cmd, args, { nomor, sender, nama }) => {
+export const prepareVars = (cmd, args, { nomor, sender, nama, foto = "" }) => {
   const params = paramList(cmd);
   const argv = args ? args.split(/\s+/) : [];
   const missing = params.length ? argv.length < params.length : cmd.usage && !args;
   if (missing) return { usage: usageText(cmd) };
 
-  const vars = { args, argv, nomor, sender, nama: nama ?? "", now: nowVars(), trigger: cmd.trigger };
+  const vars = { args, argv, nomor, sender, nama: nama ?? "", foto, now: nowVars(), trigger: cmd.trigger };
   params.forEach((p, i) => (vars[p] = i === params.length - 1 ? argv.slice(i).join(" ") : argv[i]));
   return { vars };
 };
@@ -421,17 +482,41 @@ export const webhookVars = (req, trigger) => ({
 
 /** Dipanggil router: jalankan custom command untuk pesan WA. */
 export const runCustomCommand = async (ctx, cmd, user) => {
-  const { usage, vars } = prepareVars(cmd, ctx.args, { ...ctx, nama: user?.nama });
+  const { usage, vars } = prepareVars(cmd, ctx.args, { ...ctx, nama: user?.nama, foto: findPhoto(ctx.msg) ? FOTO : "" });
   if (usage) return ctx.reply(usage);
-  await runFlow(cmd.steps, vars, {
-    account: ctx.account,
-    reply: (text, to) => text && (to ? ctx.sock.sendMessage(toJid(to), textContent(text)) : ctx.sock.sendMessage(ctx.jid, textContent(text), { quoted: ctx.msg })),
-    image: async (url, caption, to) => {
-      const content = { image: await imageSource(url, ctx.account), caption };
-      return to ? ctx.sock.sendMessage(toJid(to), content) : ctx.send(content);
-    },
-    react: (emoji) => ctx.react(emoji),
-  });
+  // Setelah node "Tunggu balasan", pakai koneksi & pesan terbaru: bot bisa saja sudah reconnect
+  let { sock, msg } = ctx;
+  const jidOf = (to) => (to ? toJid(to) : ctx.jid);
+  const reply = (text, to) => text && (to ? sock.sendMessage(toJid(to), textContent(text)) : sock.sendMessage(ctx.jid, textContent(text), { quoted: msg }));
+  try {
+    await runFlow(cmd.steps, vars, {
+      account: ctx.account,
+      reply,
+      image: async (url, caption, to, sticker) =>
+        sock.sendMessage(jidOf(to), await imageContent(url === FOTO ? await downloadPhoto(sock, ctx.msg) : url, caption, sticker, ctx.account)),
+      file: async (f, to) => sock.sendMessage(jidOf(to), await fileContent(f, ctx.account)),
+      delay: (seconds, typing, to) => pause(() => sock, typing ? jidOf(to) : "", seconds),
+      react: (emoji) => sock.sendMessage(ctx.jid, { react: { text: emoji, key: msg.key } }),
+      ask: async (text, minutes) => {
+        const waiting = waitAnswer(ctx.account, ctx.msg, minutes * 60000);
+        try {
+          await reply(text);
+        } catch (e) {
+          cancelAnswer(ctx.account, ctx.msg);
+          throw e;
+        }
+        const answer = await waiting;
+        if (answer.stopped) throw new AskStopped(answer.stopped);
+        ({ sock, msg } = answer);
+        return answer.text;
+      },
+    });
+  } catch (e) {
+    if (!(e instanceof AskStopped)) throw e;
+    if (e.message === "batal") await reply("Oke, dibatalkan.");
+    if (e.message === "habis") await reply(`Waktu menjawab habis. Ketik ${PREFIX}${cmd.trigger} untuk mengulang.`);
+    return false; // token tidak dipotong
+  }
   return true;
 };
 
@@ -474,8 +559,24 @@ const validateNode = (s, kind) => {
   if (s.type === "if" && !String(s.cond ?? "").trim()) return `${n}: kondisi wajib diisi`;
   if (s.type === "code" && !String(s.code ?? "").trim()) return `${n}: kode wajib diisi`;
   if (s.type === "set" && varNameError(s.name)) return `${n}: ${varNameError(s.name)}`;
-  if (["http", "code", "db"].includes(s.type) && s.save_as && varNameError(s.save_as)) return `${n}: ${varNameError(s.save_as)}`;
+  if (["http", "code", "db", "ask", "each"].includes(s.type) && s.save_as && varNameError(s.save_as)) return `${n}: ${varNameError(s.save_as)}`;
   if (s.type === "image" && !/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL gambar harus http/https`;
+  if (s.type === "image" && s.op && !["gambar", "stiker"].includes(s.op)) return `${n}: op harus gambar atau stiker`;
+  if (s.type === "file") {
+    if (!/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL file harus http/https`;
+    if (s.op && !["dokumen", "video", "audio"].includes(s.op)) return `${n}: op harus dokumen, video, atau audio`;
+  }
+  if (s.type === "ask") {
+    if (kind !== "chat") return `${n}: Tunggu balasan hanya untuk trigger Pesan WA`;
+    if (!String(s.text ?? "").trim()) return `${n}: pertanyaan wajib diisi`;
+  }
+  if (s.type === "each" && !/^\w+(\.\w+)*$/.test(listPath(s.list))) return `${n}: daftar wajib diisi, contoh db.rows`;
+  if (s.type === "run" && !commandName(s.name)) return `${n}: nama command wajib diisi`;
+  if (s.type === "delay" && s.op && !["mengetik", "diam"].includes(s.op)) return `${n}: op harus mengetik atau diam`;
+  for (const [key, max] of [["detik", 60], ["menit", 60]]) {
+    const v = String(s[key] ?? "").trim();
+    if (v && !v.includes("{{") && !(Number(v) >= 1 && Number(v) <= max)) return `${n}: ${key} harus angka 1–${max}`;
+  }
   if (s.type === "http") {
     if (!/^(https?:\/\/|\{\{)/.test(String(s.url ?? "").trim())) return `${n}: URL harus http/https`;
     if (s.method && !METHODS.includes(s.method)) return `${n}: method tidak valid`;
@@ -498,13 +599,13 @@ const validateNode = (s, kind) => {
   // Webhook & jadwal tidak punya chat pengirim: tujuan wajib ditulis, reaksi tidak bisa
   if (!["chat", "group"].includes(kind)) {
     if (s.type === "react") return `${n}: reaksi hanya untuk trigger Pesan WA / Pesan grup`;
-    if (["reply", "image"].includes(s.type) && !String(s.to ?? "").trim()) return `${n}: isi "Kirim ke" (nomor/grup tujuan)`;
+    if (["reply", "image", "file"].includes(s.type) && !String(s.to ?? "").trim()) return `${n}: isi "Kirim ke" (nomor/grup tujuan)`;
   }
   if (s.type === "respond" && kind !== "webhook") return `${n}: Respon webhook hanya untuk trigger webhook`;
   return null;
 };
 
-const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to", "op", "table", "data", "where", "limit", "group_by"];
+const NODE_FIELDS = ["text", "url", "caption", "emoji", "method", "headers", "body", "save_as", "cond", "name", "value", "code", "status", "to", "op", "table", "data", "where", "limit", "group_by", "list", "detik", "menit"];
 const PORTS = ["out", "true", "false"];
 
 /** Validasi & bersihkan graph dari editor. Mengembalikan { error } atau { graph }. */
@@ -567,6 +668,8 @@ export const customCommandFields = (body) => {
       return { error: e.message };
     }
   }
+  const folder = body.folder === undefined ? undefined : String(body.folder ?? "").trim(); // tidak dikirim = tidak berubah
+  if (folder?.length > 64) return { error: "Nama folder maksimal 64 karakter" };
   const secret = String(body.hook_secret ?? "").trim();
   if (secret.length > 200) return { error: "Secret webhook terlalu panjang" };
   return {
@@ -574,6 +677,7 @@ export const customCommandFields = (body) => {
       kind,
       trigger: trigger.toLowerCase(),
       params: params.join(" "),
+      folder,
       description: String(body.description ?? "").trim() || null,
       usage: String(body.usage ?? "").trim() || null,
       cost: kind === "chat" ? cost : 0,

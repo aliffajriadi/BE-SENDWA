@@ -15,6 +15,9 @@ import { waitForHook, cancelWait } from "../../features/custom/webhook.js";
 import { MAX_ROWS, TABLE_RE, listTables, rowError, runBulk, runDb } from "../../features/custom/mini-db.js";
 import { nextRuns, nowVars } from "../../features/custom/cron.js";
 
+/** Pengganti {{foto}} di panel Tes (tidak ada chat asli). */
+const SAMPLE_FOTO = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9'%3E%3Crect width='9' height='9' fill='%23ccc'/%3E%3Ctext x='1' y='6' font-size='3'%3Efoto%3C/text%3E%3C/svg%3E";
+
 /**
  * Bagian dashboard yang dipakai admin DAN user panel: WhatsApp, custom command, tabel.
  * Dipasang setelah checkPanel; setiap query wajib dibatasi req.account ("" = admin).
@@ -111,6 +114,20 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
     res.json({ success: true });
   });
 
+  // Atur isi folder sekaligus. Body: { from, folder, ids }: ids masuk ke `folder`, isi lama folder `from` yang tidak ada di ids dikeluarkan.
+  router.put("/custom-folders", async (req, res) => {
+    const { from = "", ids } = req.body ?? {};
+    const folder = String(req.body?.folder ?? "").trim();
+    if (!folder || folder.length > 64) return res.status(400).json({ message: "Nama folder wajib diisi (maks 64 karakter)" });
+    if (typeof from !== "string" || !Array.isArray(ids) || !ids.every((id) => typeof id === "string")) return res.status(400).json({ message: "Isi folder tidak valid" });
+    const own = { account_id: req.account };
+    await prisma.$transaction([
+      ...(from ? [prisma.customCommand.updateMany({ where: { ...own, folder: from, id: { notIn: ids } }, data: { folder: "" } })] : []),
+      prisma.customCommand.updateMany({ where: { ...own, id: { in: ids } }, data: { folder } }),
+    ]);
+    res.json({ success: true });
+  });
+
   // ── Tabel (database mini node "Database") ────────────────────
   router.param("table", (req, res, next, table) =>
     TABLE_RE.test(table) ? next() : res.status(400).json({ message: "Nama tabel hanya huruf/angka/_ (maks 32)" }),
@@ -192,19 +209,23 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
     if (error) return res.status(400).json({ message: error });
     const output = [];
     let vars;
+    // Flow yang bertanya: "argumen | jawaban 1 | jawaban 2"
+    const asks = JSON.parse(data.steps).nodes.some((n) => ["ask", "run"].includes(n.type));
+    const [args, ...answers] = asks ? String(req.body.args ?? "").split("|") : [String(req.body.args ?? "")];
     if (data.kind === "schedule") {
       vars = { trigger: data.trigger, now: nowVars() };
     } else if (data.kind === "group") {
-      const pesan = String(req.body.args ?? "");
+      const pesan = args;
       vars = { grup: "120363000000000000@g.us", nomor: "628000000000", nama: "Tester", pesan, tipe: "conversation", now: nowVars(), trigger: data.trigger };
     } else if (data.kind === "webhook") {
       const r = req.body.request ?? {};
       vars = { body: r.body ?? {}, query: r.query ?? {}, headers: r.headers ?? {}, method: r.method ?? "POST", now: nowVars(), trigger: data.trigger };
     } else {
-      const prep = prepareVars(data, String(req.body.args ?? "").trim(), {
+      const prep = prepareVars(data, args.trim(), {
         nomor: "628000000000",
         sender: "628000000000@s.whatsapp.net",
         nama: "Tester",
+        foto: SAMPLE_FOTO,
       });
       if (prep.usage) return res.json({ output: [{ type: "reply", text: prep.usage }], vars: {}, trace: [] });
       vars = prep.vars;
@@ -214,8 +235,19 @@ export const workflowRoutes = ({ getStatus, getSock, connectAccount, stopBot }) 
       await runFlow(JSON.parse(data.steps), vars, {
         account: req.account,
         reply: (text, to) => output.push({ type: "reply", text, to: to && toJid(to) }),
-        image: (url, caption, to) => output.push({ type: "image", url, caption, to: to && toJid(to) }),
+        image: (url, caption, to, sticker) => output.push({ type: "image", url, caption, sticker, to: to && toJid(to) }),
         react: (emoji) => output.push({ type: "react", emoji }),
+        file: ({ op, url, name, caption }, to) => output.push({ type: "file", op, url, name, caption, to: to && toJid(to) }),
+        delay: (seconds, typing) => output.push({ type: "delay", seconds, typing }), // tidak benar-benar menunggu
+        ...(data.kind === "chat" && {
+          ask: (text) => {
+            output.push({ type: "reply", text });
+            const answer = answers.shift()?.trim();
+            if (!answer) throw new Error("Bot menunggu jawaban. Untuk mengetes, tulis jawabannya setelah tanda | di kolom tes, mis. kopi | 2");
+            output.push({ type: "answer", text: answer });
+            return answer;
+          },
+        }),
         respond: (status, body) => output.push({ type: "respond", status, body }),
         log: (lines) => output.push({ type: "log", lines }),
       }, trace);

@@ -26,24 +26,29 @@ Kolom tiap command:
 | `kind` | ya | `chat`, `group`, `schedule`, atau `webhook` |
 | `trigger` | ya | Nama command, satu kata huruf kecil, maks 64 karakter, unik. Untuk `chat` boleh diikuti parameter: `harga {barang}` |
 | `description` | tidak | Penjelasan singkat |
+| `folder` | tidak | Nama folder di dashboard, maks 64 karakter. Isi sama untuk command yang berkaitan. Tidak bisa folder di dalam folder |
 | `usage` | tidak | Hanya `chat`: teks balasan kalau parameter kurang. Kalau kosong, dibuat otomatis |
+| `owner_only` | tidak | Hanya `chat`: `true` = hanya owner bot yang bisa memanggil. Tidak berlaku di akun user panel |
+| `cost` | tidak | Hanya `chat`: biaya token sekali pakai (angka), default `0` = gratis. Tidak berlaku di akun user panel |
 | `schedule` | untuk `schedule` | Cron 5 kolom, waktu WIB |
 | `steps` | ya | `{ "nodes": [...], "edges": [...] }` |
 
 Nama `custom`, `grub`, dan `grup` tidak boleh dipakai untuk `chat`.
 
+Command `chat` bisa dipanggil **siapa saja** yang mengirim pesan ke bot. Kalau isinya mengirim ke banyak orang, mengubah/menghapus data, atau menampilkan data pribadi, beri `"owner_only": true`. Di akun user panel, pakai node `if` `{{nomor}} == 628…` di awal sebagai gantinya, atau jadikan `schedule`.
+
 ## Jenis pemicu dan variabelnya
 
 | `kind` | Kapan jalan | Variabel yang tersedia |
 |---|---|---|
-| `chat` | Orang mengirim `!nama ...` | parameter (`{{barang}}`), `{{args}}` (semua teks setelah nama), `{{nama}}` (bisa kosong), `{{nomor}}` |
+| `chat` | Orang mengirim `!nama ...` | parameter (`{{barang}}`), `{{args}}` (semua teks setelah nama), `{{nama}}` (bisa kosong), `{{nomor}}`, `{{foto}}` (lihat bagian image) |
 | `group` | **Setiap** pesan di semua grup yang diikuti bot | `{{pesan}}`, `{{nama}}`, `{{nomor}}`, `{{grup}}` (ID grup), `{{tipe}}`, `{{now.…}}` |
 | `schedule` | Sesuai cron | `{{now.…}}` |
 | `webhook` | Aplikasi lain memanggil URL-nya | `{{body.x}}`, `{{query.x}}`, `{{headers.x}}`, `{{method}}` |
 
 - `now` berisi `jam` (07:00), `tanggal` (25/12/2026), `hari` (Senin…Minggu), `tahun`, `bulan`, `tgl`, `unix` (detik). Tersedia di semua pemicu.
 - Parameter `chat` ditulis `{nama}` di `trigger` (satu kurung) dan dibaca `{{nama_parameter}}` di node (dua kurung). Parameter terakhir mengambil semua sisa teks. Semua parameter wajib diisi pengirim.
-- Nama yang sudah dipakai sistem, jangan dipakai untuk parameter atau variabel: `args`, `argv`, `nomor`, `sender`, `nama`, `trigger`, `body`, `query`, `headers`, `method`, `now`. Untuk `group`, hindari juga `pesan`, `grup`, `tipe`.
+- Nama yang sudah dipakai sistem, jangan dipakai untuk parameter atau variabel: `args`, `argv`, `nomor`, `sender`, `nama`, `trigger`, `body`, `query`, `headers`, `method`, `now`. Untuk `chat`, hindari juga `foto`. Untuk `group`, hindari juga `pesan`, `grup`, `tipe`.
 - `group`: hampir selalu mulai dengan node `if`, supaya bot tidak membalas semua pesan.
 - Cron: `menit jam tanggal bulan hari`. Contoh: `0 7 * * *` tiap hari jam 7, `30 8 * * 1-5` Senin–Jumat 08:30, `*/15 * * * *` tiap 15 menit. Hari 0 atau 7 = Minggu. Nama hari/bulan tidak didukung.
 
@@ -52,14 +57,14 @@ Nama `custom`, `grub`, dan `grup` tidak boleh dipakai untuk `chat`.
 - Tiap node punya `id` (unik, hanya huruf/angka/_), `type`, `x`, `y`, dan kolom sesuai jenisnya.
 - Harus ada **tepat satu** node `trigger` dan minimal satu node lain. Maksimal 50 node.
 - `x`/`y` adalah posisi di kanvas. Mulai dari `x: 40, y: 160`, tambah `x` 270 tiap langkah. Cabang `true` di `y` lebih kecil, cabang `false` di `y` lebih besar (beda sekitar 200), jangan bertumpuk.
-- Edge: `{ "from": "id", "to": "id", "port": "out" }`. Dari node `if`, `port` harus `"true"` atau `"false"`. Dari node lain selalu `"out"`.
-- Satu node boleh punya beberapa edge keluar: cabangnya dijalankan berurutan. Maksimal 100 langkah sekali jalan.
+- Edge: `{ "from": "id", "to": "id", "port": "out" }`. Dari node `if` dan `each`, `port` harus `"true"` atau `"false"`. Dari node lain selalu `"out"`.
+- Satu node boleh punya beberapa edge keluar: cabangnya dijalankan berurutan. Maksimal 100 langkah sekali jalan (untuk `each`: 100 per item, total 2000).
 
 | `type` | Kolom | Fungsi |
 |---|---|---|
 | `trigger` | – | Titik mulai |
 | `reply` | `text` (wajib), `to` | Kirim teks, maks 4000 karakter |
-| `image` | `url` (wajib, http/https), `caption`, `to` | Kirim gambar dari URL |
+| `image` | `url` (wajib, http/https), `op`, `caption`, `to` | Kirim gambar dari URL. `op`: `gambar` (default) atau `stiker` (tanpa `caption`) |
 | `react` | `emoji` (wajib) | Reaksi emoji. Hanya `chat` dan `group` |
 | `http` | `url` (wajib, http/https), `method`, `headers`, `body`, `save_as` | Panggil API. Hasil default di `res` |
 | `code` | `code` (wajib), `save_as` | JavaScript. Hasil default di `out` |
@@ -68,10 +73,45 @@ Nama `custom`, `grub`, dan `grup` tidak boleh dipakai untuk `chat`.
 | `db` | `op`, `table` (wajib), `data`, `where`, `limit`, `group_by`, `save_as` | Tabel data. Hasil default di `db` |
 | `respond` | `status`, `body` | Balasan HTTP. Hanya `webhook` |
 | `stop` | – | Hentikan seluruh flow |
+| `ask` | `text` (wajib), `save_as`, `menit` | Tanya, lalu tunggu balasan orang yang sama. Hanya `chat`. Hasil default di `jawaban` |
+| `each` | `list` (wajib), `save_as` | Ulangi cabang `true` untuk tiap item, lalu lanjut ke cabang `false`. Item default di `item` |
+| `delay` | `op`, `detik`, `to` | Jeda, bisa sambil menampilkan "sedang mengetik…" |
+| `file` | `url` (wajib, http/https), `op`, `name`, `caption`, `to` | Kirim dokumen, video, atau audio dari URL |
+| `run` | `name` (wajib) | Jalankan langkah command lain, lalu lanjut |
 
 **Tag orang:** tulis `@` diikuti nomor berawalan 62 di `text`, misalnya `@{{nomor}}` atau `@6281234567890`. Hanya di `reply`. `@nama` tidak menjadi tag.
 
 **`to` (tujuan):** nomor `08…`/`628…` atau ID grup `…@g.us`. Di `chat` dan `group` boleh dikosongkan (membalas chat asal). Di `schedule` dan `webhook` **wajib diisi**.
+
+### image
+- `op`: `gambar` (default) atau `stiker`. Stiker tidak punya `caption`; kalau butuh teks, tambahkan node `reply` setelahnya.
+- `url` harus mengarah ke gambar. GIF bisa menjadi stiker bergerak. URL video tidak bisa.
+- Foto dari chat: isi `url` dengan `{{foto}}`. Isinya foto yang di-reply, atau foto yang dikirim dengan caption `!nama`. Hanya untuk `chat`, dan hanya di kolom `url` node `image` (tidak bisa dikirim ke API atau disimpan ke tabel). Tidak bisa untuk video, stiker, dan foto sekali lihat.
+- Kalau tidak ada foto, bot otomatis membalas "Reply atau kirim foto dulu". Untuk pesan sendiri, cek dulu dengan `if` `{{foto}}`.
+
+### ask
+- Satu pertanyaan per node. Pakai `save_as` berbeda untuk tiap pertanyaan. Jawaban selalu teks.
+- `menit`: batas waktu 1–60, default `5`. Pengirim bisa mengetik `batal`. Kalau batal atau waktu habis, flow berhenti sendiri dan bot memberi tahu.
+- Jawaban bisa asal-asalan: cek angka dengan `if` atau `code` sebelum dihitung.
+
+### each
+- `list` adalah nama variabel berisi array **tanpa kurung kurawal**: `db.rows`, `res.data`, `out.daftar`. Maksimal 100 item, lebih dari itu gagal. Untuk `db`, isi `limit` `100`.
+- Langkah untuk tiap item disambung dari `port` `"true"`, **tidak perlu** disambung balik ke `each`. Langkah setelah semua selesai disambung dari `"false"`.
+- Kalau mengirim pesan ke banyak nomor, **selalu** taruh `delay` minimal 3 detik di dalam perulangan. Hanya untuk nomor yang memang setuju menerima pesan.
+- Untuk menampilkan daftar dalam satu pesan, pakai `{{#each}}` di teks, bukan node ini.
+
+### delay
+- `op`: `mengetik` (default) atau `diam`. `detik`: 1–60, default `3`.
+- `to`: chat yang melihat status mengetik. Kosong = chat asal. Di `schedule`, `webhook`, dan di dalam `each`, isi sama dengan `to` node berikutnya.
+
+### file
+- `op`: `dokumen` (default), `video` (MP4), atau `audio` (tanpa `caption`). Maksimal 10 MB.
+- `name`: nama file dengan akhirannya, misalnya `katalog.pdf`. Hanya untuk dokumen.
+
+### run
+- `name`: nama command tanpa `!`. Command itu harus sudah ada atau ikut di file yang sama. Variabel dipakai bersama, jadi hasilnya bisa dibaca setelahnya. Maksimal 5 tingkat.
+- Parameter command yang dipanggil tidak terisi otomatis. Isi dulu dengan `set` bernama sama sebelum `run`.
+- Satu command hanya punya satu pemicu. Kalau langkah yang sama harus jalan dari beberapa pemicu, tulis langkahnya di satu command `chat`, lalu buat command lain (`schedule`, `webhook`, dst.) yang isinya hanya `run`. Di command yang dipanggil dari `schedule`/`webhook`, semua `reply`/`image`/`file` harus punya `to`, dan jangan ada `ask` atau `react`.
 
 ### http
 - `method`: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`. Batas waktu 15 detik.
@@ -235,11 +275,103 @@ Nama `custom`, `grub`, dan `grup` tidak boleh dipakai untuk `chat`.
 }
 ```
 
+### 4. Tanya jawab, stiker dari foto, dan kirim ke banyak nomor
+
+`!pesan` bertanya lalu menyimpan, `!stiker` mengubah foto yang di-reply, `!tagih` mengirim ke semua yang belum bayar, dan `tagih-pagi` menjalankan `!tagih` tiap jam 8.
+
+```json
+{
+  "version": 1,
+  "commands": [
+    {
+      "kind": "chat",
+      "trigger": "pesan",
+      "description": "Pesan menu",
+      "folder": "Toko",
+      "steps": {
+        "nodes": [
+          { "id": "t", "type": "trigger", "x": 40, "y": 160 },
+          { "id": "tanya1", "type": "ask", "x": 310, "y": 160, "text": "Mau pesan apa?", "save_as": "menu", "menit": "5" },
+          { "id": "tanya2", "type": "ask", "x": 580, "y": 160, "text": "Berapa porsi? Tulis angkanya saja.", "save_as": "jumlah", "menit": "5" },
+          { "id": "angka", "type": "if", "x": 850, "y": 160, "cond": "{{jumlah}} > 0" },
+          { "id": "simpan", "type": "db", "x": 1120, "y": 60, "op": "insert", "table": "tagihan", "data": "nomor = {{nomor}}\nmenu = {{menu}}\njumlah = {{jumlah}}\nstatus = belum" },
+          { "id": "ketik", "type": "delay", "x": 1390, "y": 60, "op": "mengetik", "detik": "2" },
+          { "id": "ok", "type": "reply", "x": 1660, "y": 60, "text": "Siap, {{menu}} {{jumlah}} porsi dicatat ✅" },
+          { "id": "salah", "type": "reply", "x": 1120, "y": 260, "text": "Jumlahnya harus angka. Ketik !pesan untuk mengulang." }
+        ],
+        "edges": [
+          { "from": "t", "to": "tanya1", "port": "out" },
+          { "from": "tanya1", "to": "tanya2", "port": "out" },
+          { "from": "tanya2", "to": "angka", "port": "out" },
+          { "from": "angka", "to": "simpan", "port": "true" },
+          { "from": "angka", "to": "salah", "port": "false" },
+          { "from": "simpan", "to": "ketik", "port": "out" },
+          { "from": "ketik", "to": "ok", "port": "out" }
+        ]
+      }
+    },
+    {
+      "kind": "chat",
+      "trigger": "stiker",
+      "description": "Reply foto jadi stiker",
+      "steps": {
+        "nodes": [
+          { "id": "t", "type": "trigger", "x": 40, "y": 160 },
+          { "id": "s", "type": "image", "x": 310, "y": 160, "op": "stiker", "url": "{{foto}}" }
+        ],
+        "edges": [ { "from": "t", "to": "s", "port": "out" } ]
+      }
+    },
+    {
+      "kind": "chat",
+      "trigger": "tagih",
+      "description": "Kirim pengingat ke yang belum bayar",
+      "owner_only": true,
+      "folder": "Toko",
+      "steps": {
+        "nodes": [
+          { "id": "t", "type": "trigger", "x": 40, "y": 160 },
+          { "id": "ambil", "type": "db", "x": 310, "y": 160, "op": "select", "table": "tagihan", "where": "status == belum", "limit": "100" },
+          { "id": "ulang", "type": "each", "x": 580, "y": 160, "list": "db.rows", "save_as": "item" },
+          { "id": "jeda", "type": "delay", "x": 850, "y": 60, "op": "mengetik", "detik": "5", "to": "{{item.nomor}}" },
+          { "id": "kirim", "type": "reply", "x": 1120, "y": 60, "to": "{{item.nomor}}", "text": "Halo, pesanan {{item.menu}} belum dibayar ya 🙏" },
+          { "id": "lapor", "type": "reply", "x": 850, "y": 260, "to": "ISI_NOMOR_ADMIN", "text": "Pengingat terkirim ke {{db.count}} pesanan." }
+        ],
+        "edges": [
+          { "from": "t", "to": "ambil", "port": "out" },
+          { "from": "ambil", "to": "ulang", "port": "out" },
+          { "from": "ulang", "to": "jeda", "port": "true" },
+          { "from": "jeda", "to": "kirim", "port": "out" },
+          { "from": "ulang", "to": "lapor", "port": "false" }
+        ]
+      }
+    },
+    {
+      "kind": "schedule",
+      "trigger": "tagih-pagi",
+      "description": "Jalankan !tagih tiap jam 8",
+      "folder": "Toko",
+      "schedule": "0 8 * * *",
+      "steps": {
+        "nodes": [
+          { "id": "t", "type": "trigger", "x": 40, "y": 160 },
+          { "id": "r", "type": "run", "x": 310, "y": 160, "name": "tagih" }
+        ],
+        "edges": [ { "from": "t", "to": "r", "port": "out" } ]
+      }
+    }
+  ]
+}
+```
+
 ## Cek sebelum menjawab
 
 - JSON valid, `version` bernilai 1, tepat satu node `trigger` per command.
-- Semua `from`/`to` menunjuk `id` yang ada, dan edge dari `if` memakai `true`/`false`.
-- `schedule` dan `webhook`: semua `reply`/`image` punya `to`.
+- Semua `from`/`to` menunjuk `id` yang ada, dan edge dari `if`/`each` memakai `true`/`false`.
+- `schedule` dan `webhook`: semua `reply`/`image`/`file` punya `to`. Tidak ada `ask` di luar `chat`.
+- `each` yang mengirim pesan punya `delay` di dalamnya, dan `list` ditulis tanpa kurung kurawal.
+- Command `chat` yang berbahaya kalau dipanggil orang lain punya `owner_only` atau `if` nomor.
+- Setiap `run` memanggil command yang ada di file ini atau yang saya sebutkan sudah ada.
 - Tidak ada `&&`, `||`, `{{#if}}`, atau node selain yang ada di tabel.
 
 ## Permintaan saya

@@ -31,8 +31,8 @@ export default [
 
       ctx.args = rest.join(" ");
       if (cmd.cost > 0) {
-        // Token dipotong kalau flow selesai tanpa error
-        return paid(cmd.cost, (c, user) => runCustomCommand(c, cmd, user), { charge: "always" })(ctx);
+        // Token dipotong kalau flow selesai tanpa error dan tidak dibatalkan
+        return paid(cmd.cost, (c, user) => runCustomCommand(c, cmd, user))(ctx);
       }
       return runCustomCommand(ctx, cmd, await ctx.getProfile());
     },

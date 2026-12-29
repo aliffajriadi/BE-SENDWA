@@ -1,5 +1,6 @@
 import { runFlow, textContent, toGraph, toJid } from "./custom-command.js";
-import { imageSource } from "./safe-fetch.js";
+import { pause } from "./pause.js";
+import { fileContent, imageContent } from "./safe-fetch.js";
 import { sendMessageSafe } from "../../utils/whatsapp.js";
 
 const RESPOND_TIMEOUT_MS = 15000;
@@ -8,7 +9,9 @@ const RESPOND_TIMEOUT_MS = 15000;
 export const sendIo = (getSock, account) => ({
   account,
   reply: (text, to) => text && sendMessageSafe(() => getSock(account), toJid(to), textContent(text), 2),
-  image: async (url, caption, to) => sendMessageSafe(() => getSock(account), toJid(to), { image: await imageSource(url, account), caption }, 2),
+  image: async (url, caption, to, sticker) => sendMessageSafe(() => getSock(account), toJid(to), await imageContent(url, caption, sticker, account), 2),
+  file: async (f, to) => sendMessageSafe(() => getSock(account), toJid(to), await fileContent(f, account), 2),
+  delay: (seconds, typing, to) => pause(() => getSock(account), typing && to ? toJid(to) : "", seconds),
   react: () => {},
 });
 

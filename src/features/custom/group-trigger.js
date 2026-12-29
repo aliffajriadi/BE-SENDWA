@@ -2,7 +2,8 @@ import prisma from "../../config/db.js";
 import { resolveSender } from "../../bot/context.js";
 import { extractText } from "../../utils/whatsapp.js";
 import { runFlow, textContent, toGraph, toJid } from "./custom-command.js";
-import { imageSource } from "./safe-fetch.js";
+import { pause } from "./pause.js";
+import { fileContent, imageContent } from "./safe-fetch.js";
 import { nowVars } from "./cron.js";
 
 /** Variabel flow trigger "Pesan grup". */
@@ -20,7 +21,9 @@ export const runGroupTriggers = async (sock, msg, account_id = "") => {
   const io = {
     account: account_id,
     reply: (text, to) => text && sock.sendMessage(to ? toJid(to) : grup, textContent(text)),
-    image: async (url, caption, to) => sock.sendMessage(to ? toJid(to) : grup, { image: await imageSource(url, account_id), caption }),
+    image: async (url, caption, to, sticker) => sock.sendMessage(to ? toJid(to) : grup, await imageContent(url, caption, sticker, account_id)),
+    file: async (f, to) => sock.sendMessage(to ? toJid(to) : grup, await fileContent(f, account_id)),
+    delay: (seconds, typing, to) => pause(() => sock, typing ? (to ? toJid(to) : grup) : "", seconds),
     react: (emoji) => sock.sendMessage(grup, { react: { text: emoji, key: msg.key } }),
   };
   await Promise.all(

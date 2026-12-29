@@ -1018,7 +1018,7 @@ $("#verForm").addEventListener("submit", async (e) => {
 });
 
 /* ═══════════════ Custom command ═══════════════ */
-// Definisi kolom: [kunci, label, jenis, placeholder, op?] — op = hanya tampil untuk operasi database itu
+// Definisi kolom: [kunci, label, jenis, placeholder, op?] — op = hanya tampil untuk pilihan "op" itu (kolom op selalu pertama)
 const TO_FIELD = ["to", "Kirim ke", "input", "kosong = balas pengirim · 08xxx · {{body.phone}} · 1203…@g.us"];
 const CODE_SAMPLE = `// vars berisi semua variabel: vars.args, vars.res.data, vars.body, dst.
 const items = vars.res?.data ?? [];
@@ -1080,7 +1080,7 @@ const NODE_TYPES = {
     ],
     hint: `Tabel dibuat otomatis dan dipakai bersama semua command kamu. Hasil: <code>{{db.count}}</code>, <code>{{db.rows.0.nominal}}</code>, daftar: <code>{{#each db.rows}}{{id}}. {{nominal}} ({{dibuat}}){{/each}}</code>, terbaru dulu. Filter: <code>== != &gt; &lt; &gt;= &lt;= contains</code>. Kelompokkan <code>nomor</code>: satu baris per nomor + <code>{{total}}</code>, terbanyak dulu (cocok untuk ranking). Waktu: simpan <code>waktu = {{now.unix}}</code>, lalu filter <code>waktu &gt;= {{now.unix - 3600}}</code> = 1 jam terakhir. Saat update, nilai lama ada di <code>{{row.kolom}}</code>: <code>saldo = {{row.saldo + 1000}}</code>. Relasi: kolom <code>kategori_id</code> otomatis nyambung ke tabel <code>kategori</code> → <code>{{kategori.nama}}</code>. Isi tabel bisa diatur di menu <b>Tabel</b>.`,
   },
-  image: { icon: icon("image"), label: "Kirim gambar", fields: [["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", ""], TO_FIELD] },
+  image: { icon: icon("image"), label: "Kirim gambar", fields: [["op", "Kirim sebagai", ["gambar", "stiker"]], ["url", "URL gambar", "input", "{{res.data.image}}"], ["caption", "Caption", "textarea", "", ["gambar"]], TO_FIELD], hint: "Untuk trigger Pesan WA, isi URL dengan <code>{{foto}}</code>: foto yang di-reply, atau foto yang dikirim bersama command. Video dan foto sekali lihat tidak didukung." },
   react: { icon: icon("smile"), label: "Reaksi emoji", fields: [["emoji", "Emoji", "input", "✅"]], kind: ["chat", "group"] },
   respond: {
     icon: icon("reply"),
@@ -1089,14 +1089,47 @@ const NODE_TYPES = {
     hint: "Balasan ke aplikasi yang memanggil webhook. Pemanggil menunggu sampai node ini (maks 15 detik).",
     kind: "webhook",
   },
+  file: {
+    icon: icon("box"),
+    label: "Kirim file",
+    fields: [["op", "Jenis", ["dokumen", "video", "audio"]], ["url", "URL file", "input", "https://contoh.com/katalog.pdf"], ["name", "Nama file", "input", "katalog.pdf", ["dokumen"]], ["caption", "Caption", "textarea", "", ["dokumen", "video"]], TO_FIELD],
+    hint: "Tulis nama file lengkap dengan akhirannya (<code>.pdf</code>, <code>.xlsx</code>). Video harus MP4. Maksimal 10 MB.",
+  },
+  ask: {
+    icon: icon("users"),
+    label: "Tunggu balasan",
+    fields: [["text", "Pertanyaan", "textarea", "Mau pesan berapa?"], ["save_as", "Simpan jawaban ke variabel", "input", "jawaban"], ["menit", "Batas waktu (menit, 1–60)", "input", "5"]],
+    hint: "Flow berhenti sampai orang yang sama menjawab, lalu lanjut. Dia bisa mengetik <code>batal</code>. Beri nama variabel berbeda untuk tiap pertanyaan. Untuk Tes, tulis jawabannya setelah tanda <code>|</code>, mis. <code>kopi | 2</code>. Pertanyaan yang belum dijawab hilang kalau bot restart.",
+    kind: "chat",
+  },
+  each: {
+    icon: icon("refresh"),
+    label: "Ulangi per item",
+    fields: [["list", "Daftar", "input", "db.rows"], ["save_as", "Nama variabel item", "input", "item"]],
+    hint: "Titik atas = dijalankan untuk <b>tiap item</b> (<code>{{item.nomor}}</code>), bawah = lanjut setelah <b>selesai</b>. Maksimal 100 item. Kalau mengirim pesan ke banyak nomor, tambahkan node <b>Jeda</b> di dalamnya supaya nomor bot tidak dianggap spam.",
+  },
+  delay: {
+    icon: icon("clock"),
+    label: "Jeda",
+    fields: [["op", "Selama jeda", ["mengetik", "diam"]], ["detik", "Lama (detik, 1–60)", "input", "3"], ["to", "Tampil di chat", "input", "kosong = chat pengirim · 08xxx · 1203…@g.us", ["mengetik"]]],
+    hint: "<b>mengetik</b>: penerima melihat “sedang mengetik…” selama jeda. Untuk Jadwal dan Webhook, isi <b>Tampil di chat</b>; kalau kosong hanya jeda biasa. Di panel Tes tidak benar-benar menunggu.",
+  },
+  run: {
+    icon: icon("link"),
+    label: "Jalankan command",
+    fields: [["name", "Nama command", "input", "cekmember"]],
+    hint: "Menjalankan langkah command lain milikmu, lalu lanjut ke node berikutnya. Semua variabel dipakai bersama. Command yang nonaktif tetap bisa dipanggil dari sini. Yang dijalankan adalah versi yang sudah disimpan.",
+  },
   stop: { icon: icon("stop"), label: "Berhenti", fields: [], hint: "Flow langsung selesai di sini." },
 };
 // Nama variabel hasil kalau "Simpan ke variabel" dikosongkan
-const SAVE_AS = { http: "res", code: "out", db: "db" };
-const outPorts = (type) => (type === "if" ? 2 : type === "stop" ? 0 : 1);
+const SAVE_AS = { http: "res", code: "out", db: "db", ask: "jawaban", each: "item" };
+// Node bercabang: label titik atas (port "true") & bawah (port "false")
+const BRANCHES = { if: ["Kalau YA", "Kalau TIDAK"], each: ["Untuk tiap item", "Setelah selesai"] };
+const outPorts = (type) => (BRANCHES[type] ? 2 : type === "stop" ? 0 : 1);
 const NOW_VARS = [["now.jam", "jam WIB"], ["now.tanggal", "dd/mm/yyyy"], ["now.hari", "Senin…Minggu"], ["now.unix", "detik sekarang"]];
 const BASE_VARS = {
-  chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"], ...NOW_VARS],
+  chat: [["args", "semua teks"], ["nama", "nama user"], ["nomor", "nomor user"], ["foto", "foto yang di-reply / dikirim"], ...NOW_VARS],
   webhook: [["body", "isi request"], ["query", "parameter URL"], ["headers", "header request"], ["method", "GET/POST"], ...NOW_VARS],
   schedule: NOW_VARS,
   group: [["pesan", "isi pesan"], ["nama", "nama pengirim"], ["nomor", "nomor pengirim"], ["grup", "ID grup"], ["tipe", "jenis pesan"], ...NOW_VARS],
@@ -1139,10 +1172,14 @@ const draftParams = () => [...$("#ccTrigger").value.matchAll(/\{(\w+)\}/g)].map(
 const triggerWord = () => $("#ccTrigger").value.trim().split(/\s+/)[0] || "…";
 
 /* ── Daftar ── */
+const openFolders = new Set(); // folder yang sedang dibuka di daftar
 function renderCustom() {
   const q = $("#ccSearch").value.trim().toLowerCase();
-  const list = state.custom.filter((c) => !q || c.trigger.includes(q) || (c.description || "").toLowerCase().includes(q));
-  $("#ccGrid").innerHTML = list
+  const list = state.custom.filter((c) => !q || c.trigger.includes(q) || (c.description || "").toLowerCase().includes(q) || c.folder.toLowerCase().includes(q));
+  const folders = [...new Set(state.custom.map((c) => c.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id"));
+  $("#ccFolders").innerHTML = folders.map((f) => `<option value="${esc(f)}"></option>`).join("");
+  const cards = (folder) => list
+    .filter((c) => c.folder === folder)
     .map((c) => {
       const nodes = c.steps.nodes.filter((n) => n.type !== "trigger");
       const chips = nodes.slice(0, 6).map((n) => `<span class="flow-chip t-${esc(n.type)}">${NODE_TYPES[n.type]?.icon ?? ""} ${esc(NODE_TYPES[n.type]?.label ?? n.type)}</span>`);
@@ -1157,14 +1194,22 @@ function renderCustom() {
         <div class="cc-flow">${chips.join("")}</div>
         <div class="cc-card-foot muted"><span>${c.kind === "webhook" ? "Dipanggil lewat URL" : c.kind === "schedule" ? `<code>${esc(c.schedule ?? "")}</code>` : c.kind === "group" ? "Setiap pesan grup" : c.cost ? `${num(c.cost)} token` : "Gratis"}</span><span>Diubah ${relTime(c.updatedAt)}</span></div>
       </button>`;
-    })
-    .join("");
+    });
+  $("#ccGrid").innerHTML =
+    folders
+      .map((f) => [f, cards(f)])
+      .filter(([, items]) => items.length)
+      .map(([f, items]) => `<details class="cc-folder" data-folder="${esc(f)}" ${q || openFolders.has(f) ? "open" : ""}>
+        <summary>${icon("folder")}<span>${esc(f)}</span><small class="muted">${items.length} command</small><button type="button" class="icon-btn" data-edit-folder title="Atur folder" aria-label="Atur folder ${esc(f)}">${icon("edit")}</button></summary>
+        <div class="cc-grid">${items.join("")}</div>
+      </details>`)
+      .join("") + `<div class="cc-grid">${cards("").join("")}</div>`;
   $("#ccEmpty").hidden = state.custom.length > 0;
   if (!state.custom.length) $("#ccAbout").open = true;
 }
 
 /* ── Canvas (Drawflow) ── */
-const REQUIRED = { reply: ["text", "Pesan"], http: ["url", "URL"], if: ["cond", "Kondisi"], set: ["name", "Nama variabel"], image: ["url", "URL gambar"], react: ["emoji", "Emoji"], code: ["code", "Kode"] };
+const REQUIRED = { reply: ["text", "Pesan"], http: ["url", "URL"], if: ["cond", "Kondisi"], set: ["name", "Nama variabel"], image: ["url", "URL gambar"], file: ["url", "URL file"], ask: ["text", "Pertanyaan"], each: ["list", "Daftar"], run: ["name", "Nama command"], react: ["emoji", "Emoji"], code: ["code", "Kode"] };
 const requiredFields = (type, d) => {
   if (type !== "db") return REQUIRED[type] ? [REQUIRED[type]] : [];
   const op = d.op || "insert";
@@ -1178,7 +1223,7 @@ const nodeProblem = (type, d) => {
   if (!allowedIn(def)) return [null, `hanya untuk trigger ${[].concat(def.kind).map(kindLabel).join(" / ")}`];
   const req = requiredFields(type, d).find(([k]) => !String(d[k] ?? "").trim());
   if (req) return [req[0], `${req[1]} wajib diisi`];
-  if (!hasChat() && (type === "reply" || type === "image") && !String(d.to ?? "").trim()) return ["to", `Kirim ke wajib diisi untuk trigger ${kindLabel(ccKind)}`];
+  if (!hasChat() && ["reply", "image", "file"].includes(type) && !String(d.to ?? "").trim()) return ["to", `Kirim ke wajib diisi untuk trigger ${kindLabel(ccKind)}`];
   return null;
 };
 const incomplete = (type, d) => Boolean(nodeProblem(type, d));
@@ -1192,8 +1237,13 @@ const nodeSummary = (type, d) =>
     if: d.cond,
     set: d.name && `${d.name} = ${d.value ?? ""}`,
     reply: d.text && (d.to ? `→ ${d.to}: ${d.text}` : d.text),
-    image: d.url && (d.to ? `→ ${d.to}: ${d.url}` : d.url),
+    image: d.url && `${d.op === "stiker" ? "Stiker " : ""}${d.to ? `→ ${d.to}: ${d.url}` : d.url}`,
     react: d.emoji,
+    file: d.url && `${d.op || "dokumen"} ${d.to ? `→ ${d.to}: ` : ""}${d.name || d.url}`,
+    ask: d.text && `${d.text} → ${d.save_as || "jawaban"}`,
+    each: d.list && `${d.list} → ${d.save_as || "item"}`,
+    delay: `${d.detik || 3} detik${d.op === "diam" ? "" : ", sedang mengetik…"}`,
+    run: d.name && `!${d.name.replace(/^!/, "")}`,
     db: d.table && `${d.op || "insert"} ${d.table}${d.group_by && (d.op || "insert") === "select" ? ` per ${d.group_by}` : ""}: ${((d.op || "insert") === "insert" ? d.data : d.where) || "semua"}`,
     stop: "Flow selesai",
   })[type] || "Belum diatur";
@@ -1274,7 +1324,7 @@ function exportGraph() {
   for (const n of Object.values(df.export().drawflow.Home.data)) {
     nodes.push({ ...n.data, id: `n${n.id}`, type: n.name, x: n.pos_x, y: n.pos_y });
     for (const [out, { connections }] of Object.entries(n.outputs)) {
-      const port = n.name === "if" ? (out === "output_1" ? "true" : "false") : "out";
+      const port = BRANCHES[n.name] ? (out === "output_1" ? "true" : "false") : "out";
       for (const c of connections) edges.push({ from: `n${n.id}`, to: `n${c.node}`, port });
     }
   }
@@ -1339,6 +1389,9 @@ const newData = (type) =>
     http: { method: "GET", save_as: "res" },
     code: { code: CODE_SAMPLE, save_as: "out" },
     db: { op: "insert", save_as: "db" },
+    ask: { save_as: "jawaban", menit: "5" },
+    each: { list: "db.rows", save_as: "item" },
+    delay: { op: "mengetik", detik: "3" },
     respond: { status: "200", body: '{"ok": true}' },
   })[type] ?? {};
 
@@ -1360,7 +1413,7 @@ const hidePops = () => {
 function openPicker(btn) {
   pickFrom = { node: btn.dataset.node, port: btn.dataset.port };
   const pk = $("#ccPicker");
-  const label = df.getNodeFromId(pickFrom.node).name === "if" ? (pickFrom.port === "output_1" ? "Kalau YA" : "Kalau TIDAK") : "Lanjut ke";
+  const label = BRANCHES[df.getNodeFromId(pickFrom.node).name]?.[pickFrom.port === "output_1" ? 0 : 1] ?? "Lanjut ke";
   pk.innerHTML =
     `<span class="fx-label">${label}</span>` +
     Object.entries(NODE_TYPES)
@@ -1397,7 +1450,7 @@ function openDrawer(id) {
   if (!isTrig) {
     $("#ccNodeFields").innerHTML =
       def.fields
-        .filter(([, , , , ops]) => !ops || ops.includes(n.data.op || "insert"))
+        .filter(([, , , , ops]) => !ops || ops.includes(n.data.op || def.fields[0][2][0]))
         .map(([key, label, kind, ph]) => {
           const v = esc(n.data[key] ?? "");
           const input = Array.isArray(kind)
@@ -1406,7 +1459,7 @@ function openDrawer(id) {
               ? `<textarea data-f="${key}" aria-label="Kode JavaScript">${v}</textarea>`
               : kind === "textarea"
               ? `<textarea rows="${key === "text" ? 6 : 3}" data-f="${key}" placeholder="${esc(ph)}" class="${["headers", "body", "data", "where"].includes(key) ? "mono" : ""}">${v}</textarea>${toolbar(key)}`
-              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind === "group" ? "kosong = balas ke grup · 08xxx · 1203…@g.us" : key === "to" && !hasChat() ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond", "table"].includes(key) ? "mono" : ""}" />`;
+              : `<input data-f="${key}" value="${v}" placeholder="${esc(key === "to" && ccKind === "group" ? "kosong = balas ke grup · 08xxx · 1203…@g.us" : key === "to" && !hasChat() ? "08xxx · {{body.phone}} · 1203…@g.us" : ph)}" class="${["url", "cond", "table", "list"].includes(key) ? "mono" : ""}" />`;
           const required = requiredFields(n.name, n.data).some(([k]) => k === key) || (key === "to" && !hasChat());
           const lbl = key === "to" && !hasChat() ? "Kirim ke (nomor / grup)" : label;
           if (kind === "code") return codeBox(input);
@@ -1452,6 +1505,10 @@ function renderVars() {
             ? [[n.data.save_as || "out", "hasil code"]]
             : n.name === "db"
               ? ["rows", "count"].map((k) => [`${n.data.save_as || "db"}.${k}`, "hasil database"])
+            : n.name === "ask"
+              ? [[n.data.save_as || "jawaban", "jawaban user"]]
+            : n.name === "each"
+              ? [[n.data.save_as || "item", "item yang sedang diulang"]]
             : n.name === "set" && n.data.name
               ? [[n.data.name, "variabel"]]
               : [],
@@ -1492,6 +1549,7 @@ function openCcEditor(c) {
   $("#ccListenInfo").textContent = "";
   $("#ccTrigger").value = c ? signature(c) : "";
   $("#ccDesc").value = c?.description ?? "";
+  $("#ccFolder").value = c?.folder ?? "";
   $("#ccUsage").value = c?.usage ?? "";
   $("#ccCost").value = c?.cost ?? 0;
   $("#ccActive").checked = c?.active ?? true;
@@ -1523,6 +1581,7 @@ const ccBody = () => ({
   regenerate_token: regenToken,
   trigger: $("#ccTrigger").value.trim(),
   description: $("#ccDesc").value.trim(),
+  folder: $("#ccFolder").value.trim(),
   usage: $("#ccUsage").value.trim(),
   cost: Number($("#ccCost").value) || 0,
   active: $("#ccActive").checked,
@@ -1919,7 +1978,47 @@ $("#ccCron").addEventListener("input", () => {
 $("#addCcBtn").addEventListener("click", () => openCcEditor());
 $("[data-new-cc]").addEventListener("click", () => openCcEditor());
 $("#ccSearch").addEventListener("input", renderCustom);
+
+/* ── Folder ── */
+let editingFolder = ""; // "" = folder baru
+function openFolderModal(folder = "") {
+  if (!state.custom.length) return toast("Buat command dulu, baru dikelompokkan ke folder", "error");
+  editingFolder = folder;
+  $("#folderTitle").textContent = folder ? "Atur folder" : "Buat folder";
+  $("#folderName").value = folder;
+  $("#folderDel").hidden = !folder;
+  $("#folderItems").innerHTML = state.custom
+    .map((c) => `<label><input type="checkbox" value="${esc(c.id)}" ${folder && c.folder === folder ? "checked" : ""} /><span class="mono">${esc(c.kind === "chat" ? `!${c.trigger}` : c.trigger)}</span>${c.folder && c.folder !== folder ? `<small class="muted">di ${esc(c.folder)}</small>` : ""}</label>`)
+    .join("");
+  $("#folderModal").showModal();
+}
+async function saveFolder(folder, ids) {
+  try {
+    await api("/custom-folders", { method: "PUT", body: { from: editingFolder, folder, ids } });
+    openFolders.delete(editingFolder);
+    openFolders.add(folder);
+    $("#folderModal").close();
+    toast(ids.length ? "Folder disimpan" : "Folder dihapus, command-nya tetap ada");
+    loadAll({ silent: true });
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+$("#ccFolderNew").addEventListener("click", () => openFolderModal());
+$("#folderDel").addEventListener("click", () => saveFolder(editingFolder, []));
+$("#folderForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const ids = $$("#folderItems input:checked").map((i) => i.value);
+  if (!ids.length) return toast(editingFolder ? "Pilih minimal 1 command, atau klik Hapus folder" : "Pilih minimal 1 command", "error");
+  saveFolder($("#folderName").value.trim(), ids);
+});
 $("#ccGrid").addEventListener("click", (e) => {
+  if (e.target.closest("[data-edit-folder]")) {
+    e.preventDefault(); // jangan ikut buka/tutup folder
+    return openFolderModal(e.target.closest(".cc-folder").dataset.folder);
+  }
+  const folder = e.target.closest(".cc-folder > summary")?.parentElement;
+  if (folder) return openFolders[folder.open ? "delete" : "add"](folder.dataset.folder); // open = keadaan sebelum klik ini
   const el = e.target.closest("[data-edit-cc]");
   if (el) openCcEditor(state.custom.find((c) => c.id === el.dataset.editCc));
 });
@@ -1928,8 +2027,8 @@ $("#ccBack").addEventListener("click", () => setView("custom"));
 /* ── Ekspor / impor JSON ── */
 const toJson = (list) => {
   // hook_token & hook_secret sengaja tidak ikut: file ini biasa dibagikan
-  const commands = list.map(({ kind, trigger, description, usage, cost, owner_only, schedule, steps }) => ({
-    kind, trigger, description, usage, cost, owner_only, schedule: kind === "schedule" ? schedule : undefined, steps,
+  const commands = list.map(({ kind, trigger, folder, description, usage, cost, owner_only, schedule, steps }) => ({
+    kind, trigger, folder: folder || undefined, description, usage, cost, owner_only, schedule: kind === "schedule" ? schedule : undefined, steps,
   }));
   return JSON.stringify({ version: 1, commands }, null, 2);
 };
@@ -1996,7 +2095,7 @@ function graphError(steps) {
   for (const e of edges) {
     const [from, to] = [types.get(String(e?.from)), types.get(String(e?.to))];
     if (!from || !to || from === "stop" || to === "trigger") return `Garis "${e?.from}" → "${e?.to}" tidak valid`;
-    if (!(from === "if" ? ["true", "false"] : ["out", undefined]).includes(e.port)) return `Port garis "${e.from}" → "${e.to}" harus ${from === "if" ? '"true" atau "false"' : '"out"'}`;
+    if (!(BRANCHES[from] ? ["true", "false"] : ["out", undefined]).includes(e.port)) return `Port garis "${e.from}" → "${e.to}" harus ${BRANCHES[from] ? '"true" atau "false"' : '"out"'}`;
   }
   return null;
 }
@@ -2011,7 +2110,7 @@ function applyJson(text) {
   const error = graphError(c?.steps);
   if (error) throw new Error(error);
   // Yang tidak ditulis di JSON tetap seperti sebelumnya, supaya "khusus owner" / biaya tidak hilang diam-diam
-  for (const [key, sel] of [["trigger", "#ccTrigger"], ["description", "#ccDesc"], ["usage", "#ccUsage"], ["cost", "#ccCost"], ["schedule", "#ccCron"]]) {
+  for (const [key, sel] of [["trigger", "#ccTrigger"], ["folder", "#ccFolder"], ["description", "#ccDesc"], ["usage", "#ccUsage"], ["cost", "#ccCost"], ["schedule", "#ccCron"]]) {
     if (c[key] !== undefined) $(sel).value = c[key] ?? "";
   }
   if (c.owner_only !== undefined) $("#ccOwner").checked = Boolean(c.owner_only);
@@ -2212,7 +2311,10 @@ const bubble = (o) =>
   ({
     reply: () => `<div class="bubble bot">${toLabel(o.to)}${esc(o.text)}</div>`,
     image: () =>
-      `<div class="bubble bot">${toLabel(o.to)}<img src="${esc(o.url)}" alt="" loading="lazy" onerror="this.replaceWith('🖼️ ' + this.src)" />${o.caption ? `<div>${esc(o.caption)}</div>` : ""}</div>`,
+      `<div class="bubble bot">${toLabel(o.to)}<img src="${esc(o.url)}" alt=""${o.sticker ? ' class="sticker"' : ""} loading="lazy" onerror="this.replaceWith('🖼️ ' + this.src)" />${o.caption ? `<div>${esc(o.caption)}</div>` : ""}</div>`,
+    file: () => `<div class="bubble bot">${toLabel(o.to)}📎 ${esc(o.op)}: ${esc(o.name || o.url)}${o.caption && o.op !== "audio" ? `<div>${esc(o.caption)}</div>` : ""}</div>`,
+    delay: () => `<div class="bubble sys">${o.typing ? "✍️ sedang mengetik…" : "⏳ jeda"} ${esc(o.seconds)} detik</div>`,
+    answer: () => `<div class="bubble user">${esc(o.text)}</div>`,
     react: () => `<div class="bubble react">${esc(o.emoji)}</div>`,
     respond: () => `<div class="bubble sys"><b>↩️ Respon ${esc(o.status)}</b>\n${esc(o.body)}</div>`,
     log: () => `<div class="bubble sys mono"><b>💻 console.log</b>\n${esc(o.lines.join("\n"))}</div>`,

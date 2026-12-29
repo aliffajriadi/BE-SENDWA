@@ -104,6 +104,7 @@ model CustomCommand {
   account_id  String   @default("") // id Account pemilik, "" = admin
   trigger     String   // unik per akun; satu kata lowercase, dipanggil lewat "!custom <trigger>"
   params      String   @default("") // nama parameter dipisah spasi, misal "id alasan" → {{id}}, {{alasan}}
+  folder      String   @default("") // pengelompokan di dashboard, "" = tanpa folder
   description String?
   usage       String?  // dibalas kalau argumen kosong (null = tetap jalan)
   cost        Int      @default(0) // token per pemakaian, 0 = gratis & tanpa daftar

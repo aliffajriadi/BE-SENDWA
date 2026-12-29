@@ -70,6 +70,22 @@ try {
     assert.equal((await call(b, "GET", `/custom-commands/${other.id}/listen`)).status, 404);
   }
   assert.equal((await call(b, "DELETE", "/custom-db/kas/1")).status, 404); // baris milik admin
+  // Folder: tersimpan, tidak hilang kalau tidak dikirim, "" = keluar dari folder
+  for (const [folder, want] of [[" Toko ", "Toko"], [undefined, "Toko"], ["", ""]]) {
+    assert.equal((await call(b, "PUT", `/custom-commands/${made.budi.id}`, { ...flow("dari budi"), folder })).body.folder, want);
+  }
+  assert.equal((await call(b, "PUT", `/custom-commands/${made.budi.id}`, { ...flow("dari budi"), folder: "x".repeat(65) })).status, 400);
+  // Atur folder sekaligus: hanya command milik sendiri; ganti nama = from lama + folder baru
+  const inFolder = async (key) => (await call(key, "GET", "/custom-commands")).body.map((c) => c.folder);
+  assert.equal((await call(b, "PUT", "/custom-folders", { folder: "Toko", ids: [made.budi.id, made.ani.id] })).status, 200);
+  assert.deepEqual([await inFolder(b), await prisma.customCommand.count({ where: { folder: "Toko" } })], [["Toko"], 1]);
+  await call(b, "PUT", "/custom-folders", { from: "Toko", folder: "Warung", ids: [made.budi.id] });
+  assert.deepEqual(await inFolder(b), ["Warung"]);
+  await call("master", "PUT", "/custom-folders", { from: "Warung", folder: "Warung", ids: [] }); // akun lain tidak tersentuh
+  assert.deepEqual(await inFolder(b), ["Warung"]);
+  await call(b, "PUT", "/custom-folders", { from: "Warung", folder: "Warung", ids: [] });
+  assert.deepEqual(await inFolder(b), [""]);
+  for (const bad of [{ folder: " ", ids: [] }, { folder: "x".repeat(65), ids: [] }, { folder: "a" }, { folder: "a", ids: [{ not: "" }] }, { from: { not: "" }, folder: "a", ids: [] }]) assert.equal((await call(b, "PUT", "/custom-folders", bad)).status, 400);
   const dbFlow = { trigger: "x", steps: { nodes: [{ id: "t", type: "trigger" }, { id: "d", type: "db", op: "select", table: "kas" }], edges: [{ from: "t", to: "d" }] } };
   assert.deepEqual((await call(b, "POST", "/custom-commands/test", dbFlow)).body.vars.db.rows.map((r) => r.milik), ["budi"]);
 
